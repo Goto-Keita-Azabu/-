@@ -619,7 +619,7 @@
     </div>
 
     <div class="aux-bar">
-      <button id="dimBtn" class="btn btn-sm">2D表示</button>
+      <button id="dimBtn" class="btn btn-sm" style="display:none">2D表示</button>
       <span class="aux-lbl">透視</span>
       <input id="xraySlider" type="range" min="0" max="100" value="32" style="width:76px;">
       <span id="xrayVal" class="mono" style="width:30px; font-size:10px;">32%</span>
@@ -2461,7 +2461,8 @@
       // チューブは体表に沿って右下へ出す
       const t = new T.Vector3(0.75, -0.66, 0); t.addScaledVector(n, -t.dot(n)).normalize();
       steth.position.copy(p); steth.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(t, n, t.clone().cross(n)));
-      diaFace.visible = state.cpMode !== 'bell'; bellFace.visible = !diaFace.visible;
+      // 使用する面は皮膚側なので、手前には反対の面が見える
+      diaFace.visible = state.cpMode !== 'diaphragm'; bellFace.visible = !diaFace.visible;
       if (cord) { torso.remove(cord); cord.geometry.dispose(); }
       const side = state.view === 'anterior' ? 1 : -1;
       const a = p.clone().addScaledVector(n, 4.6).addScaledVector(t, 37), b = a.clone().addScaledVector(t, 14);
@@ -2470,15 +2471,6 @@
       cord = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([a, b, c, d, e], false, 'centripetal'), 72, 3.7, 10), rubber);
       cord.renderOrder = 3; torso.add(cord);
     }
-
-    // 診断表示（原因の特定用）
-    const info = document.createElement('div');
-    info.style.cssText = 'position:absolute;left:6px;right:6px;bottom:6px;padding:3px 6px;background:rgba(255,255,255,.92);font-size:11px;color:#1B201E;pointer-events:none;z-index:5';
-    stage.appendChild(info);
-    let frames = 0, touches = 0, lastHit = '-', error = '';
-    const report = () => { info.textContent = `診断: 描画${frames} / 接触${touches} / 判定${lastHit}${error ? ' / エラー: ' + error : ''}`; };
-    window.addEventListener('error', (e) => { error = `${e.message} (${e.lineno}行)`; report(); });
-    ['pointerdown', 'touchstart'].forEach(n => stage.addEventListener(n, () => { touches++; report(); }, true));
 
     // カメラと操作
     let yaw = 0, yawT = 0, ty = 0, dist = 1100, drag = null;
@@ -2510,7 +2502,7 @@
     };
     cv.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      const p = hit(e); lastHit = p ? '体' : '体の外'; report(); drag = { id: e.pointerId, scope: !!p || nearSteth(e), x: e.clientX };
+      const p = hit(e); drag = { id: e.pointerId, scope: !!p || nearSteth(e), x: e.clientX };
       try { cv.setPointerCapture(e.pointerId); } catch (_) {}
       if (p) place(p, true);
     });
@@ -2530,7 +2522,6 @@
 
     (function frame() {
       requestAnimationFrame(frame);
-      if (++frames % 30 === 1) report();
       if (!stage.classList.contains('is3d')) return;
       const w = cv.parentNode.clientWidth, h = cv.clientHeight;
       if (cv.width !== Math.floor(w * gl.getPixelRatio()) || cv.height !== Math.floor(h * gl.getPixelRatio())) { gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
