@@ -1,0 +1,2566 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>心電図・心肺音 同期聴診シミュレータ</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&display=swap');
+
+  :root {
+    --bg: #ECEEEB;
+    --surface: #FFFFFF;
+    --surface-sub: #F6F7F5;
+    --border: #CFD4CE;
+    --border-strong: #A6AFA6;
+    --text: #1B201E;
+    --text-sub: #545C58;
+    --text-muted: #707974;
+    --accent: #1F4E5F;
+    --accent-soft: #E7EFF2;
+    --alert: #9E2A2B;
+    --alert-soft: #F7ECEC;
+    --resp: #3E6350;
+    --resp-soft: #EBF2EE;
+    --paper: #FFFDF9;
+    --grid-1mm: #F1DCDC;
+    --grid-5mm: #E2B8B8;
+    --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    --sans: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', Meiryo, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input, select {
+    font-family: inherit;
+    font-size: 11px;
+    color: var(--text);
+  }
+
+  .mono {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ================= TOP BAR ================= */
+  .topbar {
+    height: 44px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    gap: 10px;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .brand::before {
+    content: "";
+    width: 3px;
+    height: 16px;
+    background: var(--accent);
+    display: inline-block;
+  }
+  .vitals {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .v-cell {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 0 10px;
+    border-right: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .v-cell:last-child { border-right: none; }
+  .v-k { font-size: 10px; color: var(--text-sub); font-weight: 600; }
+  .v-v { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; }
+  .v-u { font-family: var(--mono); font-size: 9px; color: var(--text-muted); }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .btn {
+    height: 28px;
+    padding: 0 10px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-sub); }
+  .btn:active { background: #E3E7E3; }
+  .btn.active { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+  .btn-play { background: var(--accent); border-color: var(--accent); color: #FFFFFF; min-width: 68px; }
+  .btn-play.playing { background: var(--alert); border-color: var(--alert); color: #FFFFFF; }
+  .btn-hold.active { background: var(--alert); border-color: var(--alert); color: #FFFFFF; }
+  .btn-sm { height: 23px; padding: 0 7px; font-size: 10.5px; }
+
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .seg button {
+    height: 23px;
+    padding: 0 8px;
+    border: none;
+    border-right: 1px solid var(--border);
+    background: transparent;
+    cursor: pointer;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-sub);
+    white-space: nowrap;
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button:hover { background: var(--surface-sub); color: var(--text); }
+  .seg button.active { background: var(--accent); color: #FFFFFF; font-weight: 600; }
+
+  /* ================= QUIZ BAR ================= */
+  .quiz-bar {
+    display: none;
+    background: var(--alert-soft);
+    border-bottom: 1px solid var(--alert);
+    padding: 8px 12px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .quiz-bar.open { display: flex; }
+  .quiz-hint { font-size: 12px; font-weight: 600; color: var(--alert); }
+  .quiz-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .quiz-sel {
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+    background: #FFFFFF;
+  }
+  .quiz-result {
+    width: 100%;
+    border-top: 1px solid #DCBEBE;
+    padding-top: 6px;
+    font-size: 11.5px;
+    display: none;
+  }
+  .quiz-result.open { display: block; }
+
+  /* ================= WORKSPACE ================= */
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(360px, 37%) minmax(0, 63%);
+    min-height: calc(100vh - 44px);
+    background: var(--surface);
+  }
+
+  /* LEFT: TORSO & LIVE ACOUSTIC VERIFICATION */
+  .col-left {
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 6px 8px;
+    background: var(--surface-sub);
+    border-bottom: 1px solid var(--border);
+  }
+  .tb-grp { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+  .aux-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .aux-lbl { font-size: 10.5px; font-weight: 600; color: var(--text-sub); }
+
+  .torso-stage {
+    position: relative;
+    background: #E6E8E5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    min-height: 410px;
+    border-bottom: 1px solid var(--border);
+  }
+  .torso-tilt {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.3s ease;
+  }
+  .torso-stage.posture-left_lateral .torso-tilt {
+    transform: perspective(900px) rotateY(-9deg) rotateZ(-3deg) scale(0.98);
+  }
+  .torso-stage.posture-leaning_forward .torso-tilt {
+    transform: perspective(900px) rotateX(9deg) scale(0.98);
+  }
+  #thoraxSvg {
+    width: 100%;
+    height: auto;
+    max-height: 500px;
+    display: block;
+    user-select: none;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  #torso3d { display: none; width: 100%; height: 500px; touch-action: none; cursor: crosshair; }
+  .torso-stage.is3d #torso3d { display: block; }
+  .torso-stage.is3d .torso-tilt { display: none; }
+  .torso-stage { touch-action: none; }
+  .stage-tag {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    background: rgba(255,255,255,0.92);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 2px 6px;
+    font-size: 10px;
+    color: var(--text-sub);
+    pointer-events: none;
+  }
+  .stage-tag strong { color: var(--text); }
+
+  /* Quick Jump Bar */
+  .quick-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 5px 8px;
+    background: var(--surface-sub);
+    border-bottom: 1px solid var(--border);
+  }
+  .qjump-btn {
+    height: 22px;
+    padding: 0 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .qjump-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .qjump-btn.active { background: var(--accent); border-color: var(--accent); color: #FFFFFF; font-weight: 600; }
+
+  /* Real-time Effective Gain Readout Panel */
+  .gain-panel {
+    padding: 7px 10px 8px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gain-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 3px;
+    margin-bottom: 2px;
+  }
+  .gain-spot { font-weight: 700; color: var(--text); }
+  .gain-factor { font-size: 10px; color: var(--accent); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+  .gain-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 12px;
+  }
+  .g-row {
+    display: grid;
+    grid-template-columns: 82px 1fr 44px;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+  }
+  .g-lbl { color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-track {
+    height: 7px;
+    background: #EAEDEA;
+    border: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  .g-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 40ms linear;
+  }
+  .g-fill.lung { background: var(--resp); }
+  .g-fill.murmur { background: var(--alert); }
+  .g-db {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 9.5px;
+    text-align: right;
+    color: var(--text);
+  }
+
+  /* RIGHT: RECORDING BAY + CONSOLE */
+  .col-right {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .rec-bay {
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
+  .canvas-stage {
+    position: relative;
+    background: var(--paper);
+    width: 100%;
+  }
+  .canvas-stage.monitor { background: #121816; }
+  #syncCanvas { width: 100%; height: 356px; display: block; cursor: crosshair; }
+  #fftCanvas { width: 100%; height: 146px; display: none; border-bottom: 1px solid var(--border); }
+  #spectroCanvas { width: 100%; height: 210px; display: none; }
+  .fft-mode #syncCanvas { display: none; }
+  .fft-mode #fftCanvas, .fft-mode #spectroCanvas { display: block; }
+
+  .blind-cover {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: var(--surface-sub);
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 10;
+  }
+  .blind-cover.open { display: flex; }
+
+  .phase-strip {
+    border-top: 1px solid var(--border);
+    background: var(--surface-sub);
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .phase-btns { display: flex; flex-wrap: wrap; gap: 3px; }
+  .phase-btn {
+    height: 22px;
+    padding: 0 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-size: 10px;
+    color: var(--text-sub);
+    cursor: pointer;
+  }
+  .phase-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .phase-desc {
+    font-size: 10.5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 3px 7px;
+    min-height: 28px;
+  }
+
+  /* 3-Column Console */
+  .console-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1;
+  }
+  .c-col {
+    padding: 9px 10px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .c-col:last-child { border-right: none; }
+  .c-head {
+    font-size: 10.5px;
+    font-weight: 700;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 3px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .c-head .sub { font-family: var(--mono); font-size: 10px; font-weight: 500; color: var(--accent); }
+
+  .s-row {
+    display: grid;
+    grid-template-columns: 70px 1fr 48px;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+  }
+  .s-row label { color: var(--text-sub); }
+  .s-row .val { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 10.5px; text-align: right; }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 2px;
+    background: var(--border-strong);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 10px;
+    height: 14px;
+    background: var(--accent);
+    border: 1px solid #FFFFFF;
+    border-radius: 1px;
+  }
+  input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .ch-btn {
+    height: 26px;
+    padding: 0 3px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-size: 10.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ch-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .ch-btn:hover { background: var(--surface-sub); border-color: var(--border-strong); }
+  .ch-btn.active { background: var(--accent); border-color: var(--accent); color: #FFFFFF; font-weight: 600; }
+  .ch-btn.active-lung { background: var(--resp); border-color: var(--resp); color: #FFFFFF; font-weight: 600; }
+
+  .note {
+    font-size: 10.5px;
+    color: var(--text-sub);
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 5px 7px;
+    line-height: 1.45;
+  }
+
+  .file-box {
+    border-top: 1px solid var(--border);
+    padding-top: 6px;
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .file-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .file-status { font-size: 10px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .hs-node { cursor: pointer; }
+  .hs-node:hover circle.hs-ring { stroke-width: 2; fill-opacity: 0.32; }
+
+  .toast {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    background: #1B201E;
+    color: #FFFFFF;
+    font-size: 11px;
+    padding: 7px 12px;
+    border-radius: 2px;
+    border-left: 3px solid var(--accent);
+    display: none;
+    z-index: 90;
+    max-width: 340px;
+  }
+  .hidden { display: none !important; }
+
+  @media (max-width: 1100px) {
+    .topbar { height: auto; flex-wrap: wrap; padding: 6px 10px; }
+    .vitals { border-left: none; border-right: none; order: 3; width: 100%; border-top: 1px solid var(--border); padding: 4px 0; }
+    .workspace { grid-template-columns: 1fr; }
+    .col-left { border-right: none; border-bottom: 1px solid var(--border); }
+    .console-grid { grid-template-columns: 1fr; }
+    .c-col { border-right: none; border-bottom: 1px solid var(--border); }
+    .gain-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div id="toast" class="toast"></div>
+
+<!-- ================= TOP INSTRUMENT BAR ================= -->
+<header class="topbar">
+  <div class="brand">心電図・心肺音 同期聴診シミュレータ</div>
+
+  <div class="vitals">
+    <div class="v-cell"><span class="v-k">HR</span><span id="vHR" class="v-v">72</span><span class="v-u">bpm</span></div>
+    <div class="v-cell"><span class="v-k">RR</span><span id="vRR" class="v-v">14</span><span class="v-u">/min</span></div>
+    <div class="v-cell"><span class="v-k">PR</span><span id="vPR" class="v-v">160</span><span class="v-u">ms</span></div>
+    <div class="v-cell"><span class="v-k">QRS</span><span id="vQRS" class="v-v">84</span><span class="v-u">ms</span></div>
+    <div class="v-cell"><span class="v-k">QT/QTc</span><span id="vQT" class="v-v">382/418</span><span class="v-u">ms</span></div>
+    <div class="v-cell"><span class="v-k">調律</span><span id="vRhythm" class="v-v">洞調律</span></div>
+  </div>
+
+  <div class="top-actions">
+    <button id="playBtn" class="btn btn-play">再生</button>
+    <button id="speedBtn" class="btn mono">1.0×</button>
+    <button id="breathHoldBtn" class="btn btn-hold">息を止める</button>
+    <button id="test60Btn" class="btn">60 Hzテスト</button>
+    <button id="quizToggleBtn" class="btn">演習モード</button>
+  </div>
+</header>
+
+<!-- ================= BLIND QUIZ BAR ================= -->
+<section id="quizBar" class="quiz-bar">
+  <div>
+    <div id="quizHintText" class="quiz-hint">症例ヒント: 70代男性 労作時の息切れと失神歴</div>
+    <div style="font-size:10.5px; color:var(--text-sub); margin-top:2px;">演習中はコンター・症例名を非表示にします。部位移動・体位変換・ベル/膜・息止めを用いて鑑別してください。</div>
+  </div>
+  <div class="quiz-controls">
+    <div class="seg">
+      <button id="qDiffEcgBtn" class="active">ECGあり</button>
+      <button id="qDiffNoEcgBtn">ECGなし</button>
+    </div>
+    <select id="qHeartSel" class="quiz-sel"></select>
+    <select id="qLungSel" class="quiz-sel"></select>
+    <select id="qPhaseSel" class="quiz-sel">
+      <option value="normal">正常・分裂のみ</option>
+      <option value="systolic">収縮期雑音</option>
+      <option value="diastolic">拡張期雑音</option>
+      <option value="extra">過剰心音 (S3/S4)</option>
+    </select>
+    <button id="quizCheckBtn" class="btn active">判定・解説</button>
+    <button id="quizNextBtn" class="btn">次の症例</button>
+  </div>
+  <div id="quizResultBox" class="quiz-result"></div>
+</section>
+
+<!-- ================= MAIN WORKSPACE ================= -->
+<main class="workspace">
+
+  <!-- LEFT: TORSO + QUICK JUMP + LIVE GAIN BREAKDOWN -->
+  <section class="col-left">
+    <div class="toolbar">
+      <div class="tb-grp">
+        <div class="seg">
+          <button id="viewAntBtn" class="active">前胸部</button>
+          <button id="viewPostBtn">背部</button>
+        </div>
+        <div class="seg">
+          <button data-posture="supine" class="pos-btn active">仰臥位</button>
+          <button data-posture="left_lateral" class="pos-btn">左側臥位</button>
+          <button data-posture="leaning_forward" class="pos-btn">座位前屈</button>
+        </div>
+      </div>
+      <div class="seg">
+        <button data-zoom="full" class="zoom-btn active">全体</button>
+        <button data-zoom="heart" class="zoom-btn">心臓</button>
+        <button data-zoom="lung" class="zoom-btn">肺野</button>
+      </div>
+    </div>
+
+    <div class="aux-bar">
+      <button id="dimBtn" class="btn btn-sm">2D表示</button>
+      <span class="aux-lbl">透視</span>
+      <input id="xraySlider" type="range" min="0" max="100" value="32" style="width:76px;">
+      <span id="xrayVal" class="mono" style="width:30px; font-size:10px;">32%</span>
+      <button id="contourToggleBtn" class="btn btn-sm active">音響コンター</button>
+      <button id="gridToggleBtn" class="btn btn-sm">基準線</button>
+      <button id="labelToggleBtn" class="btn btn-sm active">部位名</button>
+    </div>
+
+    <div class="aux-bar" id="yawRow"><span class="aux-lbl">回転</span><input id="yawSlider" type="range" min="-180" max="180" value="0" style="flex:1;" aria-label="体の回転"></div>
+    <div id="torsoStage" class="torso-stage posture-supine">
+      <div class="stage-tag">体位: <strong id="postureTag">仰臥位</strong></div>
+      <div class="torso-tilt">
+        <!-- Single Source of Truth Coordinate System: viewBox="0 0 400 520", midline x=200 -->
+        <svg id="thoraxSvg" viewBox="0 0 400 520" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="skinGrain" x="-2%" y="-2%" width="104%" height="104%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="2" seed="7" result="n"/>
+              <feColorMatrix type="matrix" values="0 0 0 0 0.72  0 0 0 0 0.56  0 0 0 0 0.46  0 0 0 0.03 0" in="n" result="t"/>
+              <feBlend in="SourceGraphic" in2="t" mode="multiply"/>
+            </filter>
+            <linearGradient id="skinTone" x1="0" y1="0" x2="1" y2="0.1">
+              <stop offset="0%" stop-color="#AE8872"/>
+              <stop offset="18%" stop-color="#CCAA93"/>
+              <stop offset="46%" stop-color="#DFC1AC"/>
+              <stop offset="54%" stop-color="#DCBFAA"/>
+              <stop offset="84%" stop-color="#C19D86"/>
+              <stop offset="100%" stop-color="#9C7762"/>
+            </linearGradient>
+            <linearGradient id="skinShadeV" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#5B4032" stop-opacity="0.18"/>
+              <stop offset="24%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+              <stop offset="70%" stop-color="#000000" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#3E2A1F" stop-opacity="0.28"/>
+            </linearGradient>
+            <linearGradient id="boneFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#F2ECE0"/>
+              <stop offset="65%" stop-color="#D7CCB8"/>
+              <stop offset="100%" stop-color="#B5A790"/>
+            </linearGradient>
+            <linearGradient id="lungFill" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#9EB5AA" stop-opacity="0.52"/>
+              <stop offset="100%" stop-color="#5E7A6C" stop-opacity="0.44"/>
+            </linearGradient>
+            <radialGradient id="heartFill" cx="44%" cy="38%" r="65%">
+              <stop offset="0%" stop-color="#B86B62" stop-opacity="0.90"/>
+              <stop offset="65%" stop-color="#8C3B32" stop-opacity="0.86"/>
+              <stop offset="100%" stop-color="#58221D" stop-opacity="0.90"/>
+            </radialGradient>
+            <linearGradient id="steelRing" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#F1F3F2"/>
+              <stop offset="45%" stop-color="#9BA3A0"/>
+              <stop offset="75%" stop-color="#D6DCDA"/>
+              <stop offset="100%" stop-color="#545C58"/>
+            </linearGradient>
+            <radialGradient id="diaSurface" cx="40%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#FFFFFF"/>
+              <stop offset="75%" stop-color="#E4E7E5"/>
+              <stop offset="100%" stop-color="#B5BDB9"/>
+            </radialGradient>
+            <radialGradient id="bellWell" cx="50%" cy="46%" r="60%">
+              <stop offset="0%" stop-color="#1B201E"/>
+              <stop offset="68%" stop-color="#3E4743"/>
+              <stop offset="100%" stop-color="#76807C"/>
+            </radialGradient>
+            <clipPath id="clipAnt">
+              <path d="M168 22 L168 82 C152 96 124 106 90 120 C62 132 42 158 36 196 L24 316 L60 326 L76 232 L80 274 L92 372 L104 494 L296 494 L308 372 L320 274 L324 232 L340 326 L376 316 L364 196 C358 158 338 132 310 120 C276 106 248 96 232 82 L232 22 Z"/>
+            </clipPath>
+            <clipPath id="clipPost">
+              <path d="M168 22 L168 82 C152 96 124 106 90 120 C62 132 42 158 36 196 L24 316 L60 326 L76 232 L80 274 L92 372 L104 494 L296 494 L308 372 L320 274 L324 232 L340 326 L376 316 L364 196 C358 158 338 132 310 120 C276 106 248 96 232 82 L232 22 Z"/>
+            </clipPath>
+          </defs>
+
+          <!-- Anatomical L/R Labels (Strictly updated on Anterior/Posterior switch) -->
+          <text id="sideLabelLeft" x="14" y="22" font-size="11" font-weight="700" fill="#1F4E5F" font-family="IBM Plex Mono, monospace">R（患者右）</text>
+          <text id="sideLabelRight" x="386" y="22" text-anchor="end" font-size="11" font-weight="700" fill="#9E2A2B" font-family="IBM Plex Mono, monospace">L（患者左）</text>
+
+          <!-- ================= ANTERIOR GROUP ================= -->
+          <g id="anteriorGroup">
+            <g filter="url(#skinGrain)">
+              <path d="M168 22 L168 82 C152 96 124 106 90 120 C62 132 42 158 36 196 L24 316 L60 326 L76 232 L80 274 L92 372 L104 494 L296 494 L308 372 L320 274 L324 232 L340 326 L376 316 L364 196 C358 158 338 132 310 120 C276 106 248 96 232 82 L232 22 Z"
+                    fill="url(#skinTone)" stroke="#6A4F40" stroke-width="1.2"/>
+            </g>
+            <g clip-path="url(#clipAnt)">
+              <rect x="0" y="0" width="400" height="520" fill="url(#skinShadeV)"/>
+              <!-- SCM & Larynx -->
+              <path d="M170 30 Q180 82 194 128 L182 130 Q168 90 162 36 Z" fill="#7D5A47" fill-opacity="0.26"/>
+              <path d="M230 30 Q220 82 206 128 L218 130 Q232 90 238 36 Z" fill="#7D5A47" fill-opacity="0.26"/>
+              <ellipse cx="200" cy="72" rx="7" ry="9" fill="#EBD0BE" fill-opacity="0.34"/>
+              <!-- Carotid beat indicators -->
+              <ellipse id="carPulseR" cx="182" cy="92" rx="6" ry="9" fill="#9E2A2B" opacity="0"/>
+              <ellipse id="carPulseL" cx="218" cy="92" rx="6" ry="9" fill="#9E2A2B" opacity="0"/>
+              <!-- Jugular notch (y=128) & Clavicles -->
+              <ellipse cx="200" cy="128" rx="11" ry="6" fill="#6B4C3C" fill-opacity="0.36"/>
+              <path d="M188 128 C162 120 132 115 92 126" fill="none" stroke="#765543" stroke-opacity="0.46" stroke-width="4.5" stroke-linecap="round"/>
+              <path d="M188 126 C162 118 132 113 92 124" fill="none" stroke="#F0D8C7" stroke-opacity="0.58" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M212 128 C238 120 268 115 308 126" fill="none" stroke="#765543" stroke-opacity="0.46" stroke-width="4.5" stroke-linecap="round"/>
+              <path d="M212 126 C238 118 268 113 308 124" fill="none" stroke="#F0D8C7" stroke-opacity="0.58" stroke-width="2.4" stroke-linecap="round"/>
+
+              <!-- Breathing Chest Wall -->
+              <g id="antBreathLayer">
+                <path d="M98 258 Q148 274 196 254" fill="none" stroke="#71503F" stroke-opacity="0.38" stroke-width="3.6" stroke-linecap="round"/>
+                <path d="M302 258 Q252 274 204 254" fill="none" stroke="#71503F" stroke-opacity="0.38" stroke-width="3.6" stroke-linecap="round"/>
+                <!-- Sternal Angle (Angle of Louis, y=166) -->
+                <ellipse cx="200" cy="166" rx="14" ry="3.2" fill="#F0D8C7" fill-opacity="0.48"/>
+                <path d="M186 167 Q200 171 214 167" fill="none" stroke="#795745" stroke-opacity="0.40" stroke-width="1.2"/>
+                <ellipse cx="200" cy="284" rx="12" ry="9" fill="#6B4C3C" fill-opacity="0.28"/>
+                <g opacity="0.58">
+                  <ellipse cx="136" cy="238" rx="7.5" ry="6.5" fill="#9E6A5C"/>
+                  <ellipse cx="264" cy="238" rx="7.5" ry="6.5" fill="#9E6A5C"/>
+                </g>
+                <path d="M200 296 Q150 310 108 358" fill="none" stroke="#795745" stroke-opacity="0.24" stroke-width="2.8"/>
+                <path d="M200 296 Q250 310 292 358" fill="none" stroke="#795745" stroke-opacity="0.24" stroke-width="2.8"/>
+                <circle id="apexPulse" cx="254" cy="266" r="9" fill="#9E2A2B" opacity="0"/>
+              </g>
+
+              <!-- Anterior X-ray Anatomy Layer (Aligned to exact landmark coords) -->
+              <g id="antXray" style="opacity:0.32;">
+                <!-- Lungs -->
+                <path d="M188 140 C150 138 106 166 98 232 C92 280 102 318 124 326 C152 336 182 308 188 278 Z" fill="url(#lungFill)" stroke="#3E6350" stroke-width="1.1"/>
+                <path d="M212 140 C250 138 294 166 302 232 C308 280 298 318 276 326 C248 336 232 316 222 296 C236 276 234 252 214 238 Z" fill="url(#lungFill)" stroke="#3E6350" stroke-width="1.1"/>
+                <!-- Trachea & Bronchi -->
+                <path d="M196 86 L196 166 L172 190 M204 86 L204 166 L228 190" fill="none" stroke="#2C4238" stroke-width="2.4" stroke-linecap="round"/>
+
+                <!-- Great Vessels & Heart (SVC x=176, Aorta Arch left->right, PA x=220, Apex=(254,266)) -->
+                <rect x="171" y="158" width="12" height="36" rx="3" fill="#4E6E81" fill-opacity="0.72" stroke="#2F4654" stroke-width="0.8"/>
+                <path d="M190 194 C190 158 218 156 218 184 L206 190 C206 174 198 174 198 194 Z" fill="#9E2A2B" fill-opacity="0.78" stroke="#5B241E" stroke-width="0.8"/>
+                <path d="M210 192 C212 178 222 176 228 184 L224 202 Z" fill="#5D6F8A" fill-opacity="0.74" stroke="#3B475A" stroke-width="0.8"/>
+                <path d="M188 202 C172 214 174 244 192 266 C214 290 246 286 258 268 C268 250 256 216 226 198 C212 190 198 192 188 202 Z"
+                      fill="url(#heartFill)" stroke="#4F1E18" stroke-width="1.2"/>
+
+                <!-- Ribs 1..7 (2nd rib attached strictly at y=166) -->
+                <g stroke="url(#boneFill)" fill="none" stroke-linecap="round">
+                  <path d="M188 140 Q150 136 124 146 M212 140 Q250 136 276 146" stroke-width="3.6"/>
+                  <path d="M188 166 Q142 162 108 178 M212 166 Q258 162 292 178" stroke-width="4.0"/>
+                  <path d="M189 196 Q136 194 98 216 M211 196 Q264 194 302 216" stroke-width="4.0"/>
+                  <path d="M189 224 Q134 226 96 250 M211 224 Q266 226 304 250" stroke-width="4.0"/>
+                  <path d="M189 252 Q136 258 100 284 M211 252 Q264 258 300 284" stroke-width="3.8"/>
+                  <path d="M192 276 Q144 292 108 320 M208 276 Q256 292 292 320" stroke-width="3.6"/>
+                  <path d="M178 300 Q144 316 116 344 M222 300 Q256 316 284 344" stroke-width="3.2"/>
+                </g>
+                <!-- Sternum -->
+                <path d="M191 128 L209 128 L206 166 L194 166 Z" fill="url(#boneFill)" stroke="#8A7C66" stroke-width="0.8"/>
+                <path d="M194 167 L206 167 L207 268 L193 268 Z" fill="url(#boneFill)" stroke="#8A7C66" stroke-width="0.8"/>
+                <path d="M195 269 L205 269 L200 288 Z" fill="url(#boneFill)" stroke="#8A7C66" stroke-width="0.7"/>
+
+                <!-- Intercostal Space Numbers -->
+                <g fill="#2C2720" font-size="8" font-weight="700" font-family="IBM Plex Mono, monospace">
+                  <text x="160" y="186">2</text>
+                  <text x="160" y="213">3</text>
+                  <text x="160" y="241">4</text>
+                  <text x="160" y="268">5</text>
+                </g>
+              </g>
+
+              <!-- Anterior Reference Grid -->
+              <g id="antGrid" style="display:none;" stroke="#1B201E" stroke-opacity="0.42" stroke-width="0.9" stroke-dasharray="4 3">
+                <line x1="200" y1="36" x2="200" y2="470"/>
+                <line x1="146" y1="112" x2="146" y2="390"/>
+                <line x1="254" y1="112" x2="254" y2="390"/>
+                <line x1="90" y1="166" x2="310" y2="166" stroke="#9E2A2B"/>
+                <line x1="78" y1="315" x2="322" y2="315" stroke="#545C58" stroke-dasharray="2 2"/>
+                <g stroke="none" fill="#1B201E" font-size="8" font-family="Noto Sans JP, sans-serif">
+                  <text x="204" y="48">正中線</text>
+                  <text x="120" y="108">右鎖骨中線</text>
+                  <text x="234" y="108">左鎖骨中線</text>
+                  <text x="260" y="162" fill="#9E2A2B">胸骨角(第2肋骨)</text>
+                  <text x="266" y="311" fill="#545C58">肋骨弓下縁(腹部減衰)</text>
+                </g>
+              </g>
+            </g>
+          </g>
+
+          <!-- ================= POSTERIOR GROUP ================= -->
+          <g id="posteriorGroup" style="display:none;">
+            <g filter="url(#skinGrain)">
+              <path d="M168 22 L168 82 C152 96 124 106 90 120 C62 132 42 158 36 196 L24 316 L60 326 L76 232 L80 274 L92 372 L104 494 L296 494 L308 372 L320 274 L324 232 L340 326 L376 316 L364 196 C358 158 338 132 310 120 C276 106 248 96 232 82 L232 22 Z"
+                    fill="url(#skinTone)" stroke="#6A4F40" stroke-width="1.2"/>
+            </g>
+            <g clip-path="url(#clipPost)">
+              <rect x="0" y="0" width="400" height="520" fill="url(#skinShadeV)"/>
+              <ellipse cx="200" cy="108" rx="7" ry="5" fill="#EBD0BE" fill-opacity="0.45"/>
+              <rect x="194" y="114" width="12" height="350" rx="6" fill="#7D5A47" fill-opacity="0.22"/>
+              <g id="postBreathLayer">
+                <path d="M160 156 L104 172 L138 256 L168 240 Z" fill="#C49C84" fill-opacity="0.34"/>
+                <path d="M240 156 L296 172 L262 256 L232 240 Z" fill="#C49C84" fill-opacity="0.34"/>
+              </g>
+              <g id="postXray" style="opacity:0.32;">
+                <path d="M190 138 C148 138 102 168 96 246 C92 302 104 334 134 340 C166 344 186 326 190 306 Z" fill="url(#lungFill)" stroke="#3E6350" stroke-width="1.1"/>
+                <path d="M210 138 C252 138 298 168 304 246 C308 302 296 334 266 340 C234 344 214 326 210 306 Z" fill="url(#lungFill)" stroke="#3E6350" stroke-width="1.1"/>
+                <g stroke="url(#boneFill)" fill="none" stroke-linecap="round">
+                  <line x1="200" y1="92" x2="200" y2="440" stroke-width="11" stroke-dasharray="12 4"/>
+                  <path d="M192 146 Q142 142 108 166 M208 146 Q258 142 292 166" stroke-width="3.8"/>
+                  <path d="M192 174 Q138 172 102 198 M208 174 Q262 172 298 198" stroke-width="3.8"/>
+                  <path d="M192 204 Q134 204 98 232 M208 204 Q266 204 302 232" stroke-width="3.8"/>
+                  <path d="M192 234 Q134 236 98 266 M208 234 Q266 236 302 266" stroke-width="3.8"/>
+                  <path d="M192 264 Q136 270 100 300 M208 264 Q264 270 300 300" stroke-width="3.8"/>
+                  <path d="M192 296 Q140 304 106 334 M208 296 Q260 304 294 334" stroke-width="3.5"/>
+                </g>
+                <!-- Scapulae bone attenuation zones -->
+                <path d="M160 156 L104 172 L138 256 L168 240 Z" fill="url(#boneFill)" fill-opacity="0.30" stroke="#8A7C66" stroke-width="1.1"/>
+                <path d="M240 156 L296 172 L262 256 L232 240 Z" fill="url(#boneFill)" fill-opacity="0.30" stroke="#8A7C66" stroke-width="1.1"/>
+              </g>
+              <g id="postGrid" style="display:none;" stroke="#1B201E" stroke-opacity="0.42" stroke-width="0.9" stroke-dasharray="4 3">
+                <line x1="200" y1="60" x2="200" y2="470"/>
+                <line x1="140" y1="120" x2="140" y2="390"/>
+                <line x1="260" y1="120" x2="260" y2="390"/>
+                <line x1="90" y1="256" x2="310" y2="256" stroke="#9E2A2B"/>
+                <g stroke="none" fill="#1B201E" font-size="8" font-family="Noto Sans JP, sans-serif">
+                  <text x="204" y="72">脊柱正中線</text>
+                  <text x="242" y="252" fill="#9E2A2B">肩甲下角 (T7)</text>
+                </g>
+              </g>
+            </g>
+          </g>
+
+          <!-- Dynamic Acoustic Contour Layer (Computed from computeAcousticField) -->
+          <g id="contourLayer" pointer-events="none"></g>
+
+          <!-- Hotspots Layer -->
+          <g id="hotspotsLayer"></g>
+
+          <!-- Dynamic Stethoscope Tubing -->
+          <path id="tubeShadow" d="" fill="none" stroke="#000" stroke-opacity="0.20" stroke-width="7" stroke-linecap="round"/>
+          <path id="tubePath" d="" fill="none" stroke="#2B322F" stroke-width="5" stroke-linecap="round"/>
+
+          <!-- Draggable Stethoscope Chestpiece (Center ALWAYS equals state.scopeX/Y) -->
+          <g id="chestpiece" transform="translate(254, 266)" style="cursor:grab;">
+            <circle r="16" fill="url(#steelRing)" stroke="#3D4441" stroke-width="1"/>
+            <circle id="cpInner" r="12" fill="url(#diaSurface)" stroke="#757E79" stroke-width="0.8"/>
+            <circle id="cpMark" r="3.6" fill="none" stroke="#545C58" stroke-width="1.2"/>
+            <rect x="11" y="-2.5" width="7.5" height="5" rx="1.2" fill="url(#steelRing)" stroke="#3D4441" stroke-width="0.7"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- One-click Quick Jump Bar -->
+    <div id="quickJumpBar" class="quick-bar"></div>
+
+    <!-- Real-time Effective Gain Breakdown (NO FAKE NUMBERS) -->
+    <div class="gain-panel">
+      <div class="gain-head">
+        <span id="liveSpotLabel" class="gain-spot">僧帽弁領域 (M) — 心尖部</span>
+        <span id="liveFactorText" class="gain-factor">膜型 / 仰臥位</span>
+      </div>
+      <div class="gain-grid">
+        <div class="g-row"><span class="g-lbl">S1 (M1+T1)</span><div class="g-track"><div id="barS1" class="g-fill"></div></div><span id="dbS1" class="g-db">0.0dB</span></div>
+        <div class="g-row"><span class="g-lbl">気管音</span><div class="g-track"><div id="barTrac" class="g-fill lung"></div></div><span id="dbTrac" class="g-db">-∞</span></div>
+        <div class="g-row"><span class="g-lbl">S2 (A2+P2)</span><div class="g-track"><div id="barS2" class="g-fill"></div></div><span id="dbS2" class="g-db">-6.0dB</span></div>
+        <div class="g-row"><span class="g-lbl">気管支肺胞音</span><div class="g-track"><div id="barBv" class="g-fill lung"></div></div><span id="dbBv" class="g-db">-18dB</span></div>
+        <div class="g-row"><span class="g-lbl">過剰音/雑音</span><div class="g-track"><div id="barMur" class="g-fill murmur"></div></div><span id="dbMur" class="g-db">-∞</span></div>
+        <div class="g-row"><span class="g-lbl">肺胞音</span><div class="g-track"><div id="barVes" class="g-fill lung"></div></div><span id="dbVes" class="g-db">-8.0dB</span></div>
+        <div class="g-row"><span class="g-lbl">体表/骨透過</span><div class="g-track"><div id="barBody" class="g-fill"></div></div><span id="dbBody" class="g-db">0.0dB</span></div>
+        <div class="g-row"><span class="g-lbl">副雑音</span><div class="g-track"><div id="barAdv" class="g-fill murmur"></div></div><span id="dbAdv" class="g-db">-∞</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: RECORDING BAY + 3-COLUMN CONSOLE -->
+  <section class="col-right">
+    <div id="recBay" class="rec-bay">
+      <div class="toolbar">
+        <div class="tb-grp">
+          <div class="seg">
+            <button id="tabSyncBtn" class="active">同期記録</button>
+            <button id="tabFftBtn">FFT・スペクトログラム</button>
+          </div>
+          <div class="seg">
+            <button id="modePaperBtn" class="active">記録紙</button>
+            <button id="modeMonitorBtn">モニター</button>
+          </div>
+          <div class="seg">
+            <button id="sweep25Btn" class="active mono">25 mm/s</button>
+            <button id="sweep50Btn" class="mono">50 mm/s</button>
+          </div>
+          <div class="seg">
+            <button data-lead="II" class="lead-btn active mono">II</button>
+            <button data-lead="V1" class="lead-btn mono">V1</button>
+            <button data-lead="V5" class="lead-btn mono">V5</button>
+          </div>
+        </div>
+        <div class="tb-grp">
+          <button id="wiggersBtn" class="btn btn-sm active">圧曲線</button>
+          <button id="caliperBtn" class="btn btn-sm">キャリパー</button>
+          <button id="freezeBtn" class="btn btn-sm">凍結</button>
+          <span id="caliperReadout" class="mono hidden" style="font-size:10px; color:var(--alert); font-weight:600;">Δt -- ms</span>
+        </div>
+      </div>
+
+      <div id="canvasStage" class="canvas-stage">
+        <canvas id="syncCanvas"></canvas>
+        <canvas id="fftCanvas"></canvas>
+        <canvas id="spectroCanvas"></canvas>
+        <div id="blindCover" class="blind-cover">
+          <div style="font-size:12px; font-weight:600;">演習モード: 心電図・心音図を非表示中</div>
+          <div style="font-size:11px; color:var(--text-sub);">トルソーの頸動脈・心尖拍動と聴診音のみで鑑別してください。</div>
+        </div>
+      </div>
+
+      <div class="phase-strip">
+        <div class="phase-btns">
+          <button data-phase="all" class="phase-btn active">全体</button>
+          <button data-phase="p_wave" class="phase-btn">P波 → S4/MS前収縮</button>
+          <button data-phase="s1" class="phase-btn">QRS終末 → I音</button>
+          <button data-phase="st" class="phase-btn">ST部分 → 駆出期</button>
+          <button data-phase="s2" class="phase-btn">T終末 → II音/AR</button>
+          <button data-phase="diastole" class="phase-btn">拡張期 → OS/S3/MS</button>
+        </div>
+        <div id="phaseDesc" class="phase-desc">PCG波形は現在の聴診器座標 (view, x, y) で計算された M1/T1/A2/P2/S3/S4/雑音の実効ゲインをそのまま反映します。A領域で S2＞S1、M領域で S1＞S2、P領域吸気時で II音分裂が耳と目の両方で一致します。</div>
+      </div>
+    </div>
+
+    <div class="console-grid">
+      <!-- COL 1: DSP -->
+      <div class="c-col">
+        <div class="c-head">聴診器・音響DSP <span id="dspBadge" class="sub">膜型 HP 115Hz</span></div>
+        <div class="grid-3">
+          <button data-cp="bell" class="ch-btn cp-btn">ベル型</button>
+          <button data-cp="diaphragm" class="ch-btn cp-btn active">膜型</button>
+          <button data-cp="extended" class="ch-btn cp-btn">広帯域</button>
+        </div>
+        <div class="s-row">
+          <label id="cutoffLbl">HP遮断</label>
+          <input id="cutoffSlider" type="range" min="50" max="280" step="1" value="115">
+          <span id="cutoffVal" class="val">115 Hz</span>
+        </div>
+        <div id="dspNote" class="note">膜型 (HP 115 Hz / LP 1800 Hz): S2・AR・MR・気管音・肺胞音・捻髪音・笛様音を明瞭化。</div>
+        <div class="s-row">
+          <label>心音音量</label>
+          <input id="hGainSlider" type="range" min="0" max="1.4" step="0.01" value="1.00">
+          <span id="hGainVal" class="val">100%</span>
+        </div>
+        <div class="s-row">
+          <label>肺音音量</label>
+          <input id="lGainSlider" type="range" min="0" max="1.4" step="0.01" value="0.90">
+          <span id="lGainVal" class="val">90%</span>
+        </div>
+        <div class="s-row">
+          <label>接触/皮膚</label>
+          <input id="ambGainSlider" type="range" min="0" max="1" step="0.01" value="0.24">
+          <span id="ambGainVal" class="val">24%</span>
+        </div>
+      </div>
+
+      <!-- COL 2: HEART -->
+      <div class="c-col">
+        <div class="c-head">循環器（心音・調律）<span id="leadBadge" class="sub">II誘導</span></div>
+        <div class="seg" style="width:100%;">
+          <button id="rhythmSinusBtn" class="active" style="flex:1;">洞調律</button>
+          <button id="rhythmAfBtn" style="flex:1;">心房細動 (AF)</button>
+        </div>
+        <div class="s-row">
+          <label>心拍数</label>
+          <input id="bpmSlider" type="range" min="45" max="130" step="1" value="72">
+          <span id="bpmVal" class="val">72 bpm</span>
+        </div>
+        <div id="heartGrid" class="grid-4"></div>
+        <div id="heartNote" class="note">正常心音: M/Tでは S1＞S2、A/Pでは S2＞S1、P領域吸気時で II音生理的分裂。</div>
+      </div>
+
+      <!-- COL 3: LUNG & FILE -->
+      <div class="c-col">
+        <div class="c-head">呼吸器（肺音・副雑音）<span id="respBadge" class="sub" style="color:var(--resp);">待機</span></div>
+        <div class="s-row">
+          <label>呼吸数</label>
+          <input id="rrSlider" type="range" min="8" max="24" step="1" value="14">
+          <span id="rrVal" class="val">14 /min</span>
+        </div>
+        <div id="lungGrid" class="grid-3"></div>
+        <div id="lungNote" class="note">正常呼吸音: 部位に応じて 気管音(前頸部) / 気管支肺胞音(傍胸骨・肩甲間) / 肺胞音(外側・下肺野) を自動補間。</div>
+
+        <div class="file-box">
+          <div class="file-row">
+            <span style="font-size:10px; font-weight:700; color:var(--text-sub);">実録音読込 (WAV/OGG/MP3)</span>
+            <select id="fileTargetSel" class="quiz-sel" style="height:22px; font-size:10px; margin-left:auto;">
+              <option value="heart">適用先: 心音</option>
+              <option value="lung">適用先: 肺音</option>
+            </select>
+          </div>
+          <div class="file-row">
+            <label class="btn btn-sm" style="cursor:pointer;">ファイル選択<input id="audioFileInput" type="file" accept="audio/*" class="hidden"></label>
+            <button id="audioFileClearBtn" class="btn btn-sm">解除</button>
+          </div>
+          <div id="audioFileStatus" class="file-status">合成音源を使用中</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  /* ==================== 1. SINGLE SOURCE OF TRUTH LANDMARKS (viewBox 0 0 400 520) ==================== */
+  const LANDMARKS = {
+    anterior: {
+      trachea:   { id: 'trachea',   label: '気管',   name: '前頸部 正中（気管呼吸音）',         x: 200, y: 100, type: 'lung' },
+      carotid_r: { id: 'carotid_r', label: '右頸',   name: '右頸動脈（AS放散部）',             x: 182, y: 92,  type: 'heart' },
+      carotid_l: { id: 'carotid_l', label: '左頸',   name: '左頸動脈（AS放散部）',             x: 218, y: 92,  type: 'heart' },
+      A:         { id: 'A',         label: 'A',      name: '大動脈弁領域 (A) 右第2肋間胸骨右縁', x: 180, y: 186, type: 'heart' },
+      P:         { id: 'P',         label: 'P',      name: '肺動脈弁領域 (P) 左第2肋間胸骨左縁', x: 220, y: 186, type: 'heart' },
+      E:         { id: 'E',         label: 'Erb',    name: 'エルブ領域 (Erb) 左第3肋間胸骨左縁', x: 220, y: 212, type: 'heart' },
+      T:         { id: 'T',         label: 'T',      name: '三尖弁領域 (T) 左第4-5肋間胸骨左縁', x: 218, y: 246, type: 'heart' },
+      M:         { id: 'M',         label: 'M',      name: '僧帽弁領域 (M) 心尖部 左第5肋間',   x: 254, y: 266, type: 'heart' },
+      axilla_l:  { id: 'axilla_l',  label: '左腋',   name: '左腋窩（MR放散部）',               x: 292, y: 232, type: 'heart' },
+      bv_r:      { id: 'bv_r',      label: '右BV',   name: '右前胸 傍胸骨（気管支肺胞音）',     x: 166, y: 174, type: 'lung' },
+      bv_l:      { id: 'bv_l',      label: '左BV',   name: '左前胸 傍胸骨（気管支肺胞音）',     x: 234, y: 174, type: 'lung' },
+      mid_r:     { id: 'mid_r',     label: '右中',   name: '右前胸 上〜中外側（肺胞音）',       x: 138, y: 218, type: 'lung' },
+      mid_l:     { id: 'mid_l',     label: '左中',   name: '左前胸 上〜中外側（肺胞音）',       x: 262, y: 218, type: 'lung' },
+      low_r:     { id: 'low_r',     label: '右下肺', name: '右前胸 下外側肺野（肺胞音/副雑音）', x: 134, y: 272, type: 'lung' },
+      low_l:     { id: 'low_l',     label: '左下肺', name: '左前胸 下外側肺野（肺胞音/副雑音）', x: 266, y: 272, type: 'lung' }
+    },
+    posterior: {
+      c7_neck:      { id: 'c7_neck',      label: 'C7',    name: '後頸部 C7付近（遠達気管音）',     x: 200, y: 108, type: 'lung' },
+      interscap_l:  { id: 'interscap_l',  label: '左肩間', name: '背部 左肩甲間部 T2-T5（BV）',    x: 176, y: 176, type: 'lung' },
+      interscap_r:  { id: 'interscap_r',  label: '右肩間', name: '背部 右肩甲間部 T2-T5（BV）',    x: 224, y: 176, type: 'lung' },
+      mid_l:        { id: 'mid_l',        label: '左中背', name: '背部 左肩甲間下部 T4-T6',        x: 174, y: 222, type: 'lung' },
+      mid_r:        { id: 'mid_r',        label: '右中背', name: '背部 右肩甲間下部 T4-T6',        x: 226, y: 222, type: 'lung' },
+      scap_l:       { id: 'scap_l',       label: '左肩骨', name: '左肩甲骨中央（骨減衰ゾーン）',   x: 140, y: 204, type: 'lung' },
+      scap_r:       { id: 'scap_r',       label: '右肩骨', name: '右肩甲骨中央（骨減衰ゾーン）',   x: 260, y: 204, type: 'lung' },
+      base_l:       { id: 'base_l',       label: '左下肺', name: '背部 左下肺野 T7-T10（肺胞音）', x: 152, y: 280, type: 'lung' },
+      base_r:       { id: 'base_r',       label: '右下肺', name: '背部 右下肺野 T7-T10（肺胞音）', x: 248, y: 280, type: 'lung' },
+      lat_l:        { id: 'lat_l',        label: '左側下', name: '背部 左側下部肺野',              x: 128, y: 286, type: 'lung' },
+      lat_r:        { id: 'lat_r',        label: '右側下', name: '背部 右側下部肺野',              x: 272, y: 286, type: 'lung' }
+    }
+  };
+
+  const QUICK_JUMPS = {
+    anterior: [
+      ['A', 'A 右2肋間'], ['P', 'P 左2肋間'], ['E', 'E 左3肋間'], ['T', 'T 左4肋間'],
+      ['M', 'M 心尖部'], ['carotid_r', '右頸動脈'], ['axilla_l', '左腋窩'], ['trachea', '気管'], ['low_r', '右下肺野']
+    ],
+    posterior: [
+      ['interscap_l', '左肩甲間'], ['interscap_r', '右肩甲間'], ['base_l', '左下肺野'], ['base_r', '右下肺野'], ['scap_l', '肩甲骨骨部']
+    ]
+  };
+
+  const HEART_DEFS = [
+    { id: 'normal', label: '正常', name: '正常心音', phase: 'normal', note: 'M/Tでは S1＞S2（トン・タッ）、A/Pでは S2＞S1（タッ・トン）。P領域吸気時で II音生理的分裂が最明瞭。' },
+    { id: 'as', label: 'AS', name: '大動脈弁狭窄症 (AS)', phase: 'systolic', note: 'A領域(1.0)最強→左右頸動脈へ強い放散(0.82)。左腋窩は極小(≤0.10)。粗い駆出性ダイヤモンド雑音。' },
+    { id: 'mr', label: 'MR', name: '僧帽弁閉鎖不全症 (MR)', phase: 'systolic', note: 'M領域(1.0)最強→左腋窩へ強い放散(0.80)。A/頸動脈は極小。全収縮期吹鳴様雑音。' },
+    { id: 'ar', label: 'AR', name: '大動脈弁閉鎖不全症 (AR)', phase: 'diastolic', note: 'E領域(1.0)/A領域(0.88)最強。座位前屈＋呼気止め＋膜型で劇的に増強する高調拡張早期漸減雑音。' },
+    { id: 'ms', label: 'MS', name: '僧帽弁狭窄症 (MS)', phase: 'diastolic', note: 'M領域の狭い範囲のみに限局。T/Eへ数cmずれるだけで急速に減衰。左側臥位＋ベル型でOS＋ランブル最大。' },
+    { id: 'tr', label: 'TR', name: '三尖弁閉鎖不全症 (TR)', phase: 'systolic', note: 'T領域(1.0)最強。吸気時に約1.75倍(+5dB)増強する Rivero-Carvallo徴候。' },
+    { id: 's3', label: 'S3', name: 'S3奔馬調', phase: 'extra', note: 'M領域に強く限局する極低音（25–65 Hz、A2後 ~155ms）。左側臥位＋ベル型で明瞭。' },
+    { id: 's4', label: 'S4', name: 'S4奔馬調', phase: 'extra', note: 'M領域に強く限局する心房音（20–60 Hz、S1前 ~90ms、AF時は消失）。左側臥位＋ベル型で明瞭。' }
+  ];
+
+  const LUNG_DEFS = [
+    { id: 'normal', label: '正常呼吸音', note: '気管音(前頸部) / 気管支肺胞音(傍胸骨・肩甲間) / 肺胞音(外側・下肺野) を位置に応じて連続補間。' },
+    { id: 'fine_crackles', label: '捻髪音', note: '捻髪音 (Fine crackles): 500–2000Hz極短パルス列。吸気終末に集中。背部下肺野(1.0)＞前胸下外側(0.72)。' },
+    { id: 'coarse_crackles', label: '水泡音', note: '水泡音 (Coarse crackles): 100–400Hz。吸気初期〜中期。両下肺野背部(1.0)/前胸下側(0.78)優位。' },
+    { id: 'wheezes', label: '笛様音', note: '笛様音 (Wheezes): 400–1100Hz連続楽音様音。呼気優位＆呼気延長。全肺野にびまん性。' },
+    { id: 'rhonchi', label: 'いびき音', note: 'いびき音 (Rhonchi): 90–240Hz低調連続音。呼気優位。中枢気道・傍胸骨・肩甲間部優位。' }
+  ];
+
+  const PHASE_TEXTS = {
+    all: 'PCG波形は現在の聴診器座標 (view, x, y) で計算された M1/T1/A2/P2/S3/S4/雑音の実効ゲインをそのまま反映します。',
+    p_wave: 'P波 → 心房収縮期: 左房圧a波が上昇。洞調律ならS4やMSの前収縮期増強が出現（AFではP波とともに消失）。',
+    s1: 'QRS終末 (MC): 左室圧が左房圧を上回りM1/T1が閉鎖してI音。M領域ではS1＞S2が明瞭。',
+    st: 'ST部分 → 収縮駆出期 (AO): ASはA→頸動脈へ放散する駆出性雑音、MRはM→左腋窩へ放散する全収縮期雑音。',
+    s2: 'T波終末 (AC): 大動脈弁/肺動脈弁が閉鎖してA2/P2（II音）。P領域吸気時で分裂拡大。ARはA2直後から減衰。',
+    diastole: '拡張期 (MO → 急速充満): MSではOS＋低調ランブル（M限局）、S3はA2後155ms（M限局・ベル型）。'
+  };
+
+  const QUIZ_CASES = [
+    { hint: '70代男性 労作時の息切れと失神歴', heart: 'as', lung: 'normal', phase: 'systolic', exp: 'AS: A領域最強で左右頸動脈へ強く放散。左腋窩は弱い。' },
+    { hint: '60代女性 動悸と労作時呼吸困難、リウマチ熱歴', heart: 'ms', lung: 'normal', phase: 'diastolic', exp: 'MS: 心尖部(M)の狭い範囲のみに限局。左側臥位＋ベル型でOSとランブル最大。' },
+    { hint: '50代男性 健診で心雑音指摘、脈圧拡大', heart: 'ar', lung: 'normal', phase: 'diastolic', exp: 'AR: E/A領域最強。座位前屈＋息止め＋膜型で高調漸減雑音が明瞭。' },
+    { hint: '65歳男性 乾性咳嗽、両背部下肺野の副雑音', heart: 'normal', lung: 'fine_crackles', phase: 'normal', exp: '捻髪音: 背部両下肺野の吸気終末に集中する細かい高調パルス列。' },
+    { hint: '30代女性 夜間・早朝の呼吸困難と喘鳴', heart: 'normal', lung: 'wheezes', phase: 'normal', exp: '笛様音: 呼気延長＋400–1100Hz連続性楽音様音。' },
+    { hint: '78歳男性 起坐呼吸と下腿浮腫、左腋窩放散', heart: 'mr', lung: 'coarse_crackles', phase: 'systolic', exp: 'MR＋水泡音: 心尖部→左腋窩放散の全収縮期雑音＋下肺野水泡音。' }
+  ];
+
+  const ZOOM_BOXES = {
+    full: [0, 0, 400, 520],
+    heart: [118, 128, 186, 198],
+    lung: [74, 92, 252, 258]
+  };
+
+  /* ==================== 2. PURE SPATIAL ACOUSTIC ENGINE ==================== */
+  const g2 = (x, y, cx, cy, sx, sy = sx) => Math.exp(-(((x - cx) ** 2) / (2 * sx * sx) + ((y - cy) ** 2) / (2 * sy * sy)));
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+
+  /**
+   * Single Source of Truth pure function.
+   * Identical output drives: Web Audio API buses, Live Gain Bars, Contour Overlay, and PCG Waveform.
+   */
+  function computeAcousticField({ view, x, y, posture, chestpiece, heartCase, lungCase, isInspiring, breathHold, isAF }) {
+    // 1. Body silhouette mask & abdominal attenuation
+    const dxCenter = Math.abs(x - 200);
+    const inNeck = y >= 50 && y < 120 && dxCenter <= 34;
+    const inTorso = y >= 116 && y <= 325 && dxCenter <= 114;
+    const inAxilla = y >= 175 && y <= 275 && dxCenter <= 118;
+    let bodyMask = 1.0;
+    if (!inNeck && !inTorso && !inAxilla) {
+      const distOut = Math.max(0, dxCenter - 114, 50 - y, y - 325);
+      bodyMask = Math.max(0.02, Math.exp(-(distOut * distOut) / (2 * 22 * 22)));
+    }
+    if (y > 315) {
+      const abd = y - 315;
+      bodyMask *= Math.max(0.03, Math.exp(-(abd * abd) / (2 * 26 * 26)));
+    }
+
+    // Bone attenuation (sternum midline on anterior, scapulae on posterior)
+    let boneAtten = 1.0;
+    if (view === 'anterior') {
+      if (y > 140 && y < 285 && dxCenter < 14) boneAtten = 0.56; // sternum (-5dB)
+    } else {
+      const scL = g2(x, y, 140, 204, 24, 34);
+      const scR = g2(x, y, 260, 204, 24, 34);
+      boneAtten = 1.0 - 0.52 * Math.max(scL, scR); // scapula (-6dB)
+    }
+
+    // Chestpiece frequency band weights (Bell vs Diaphragm vs Extended)
+    const cpLow = chestpiece === 'bell' ? 1.25 : (chestpiece === 'diaphragm' ? 0.34 : 1.0);
+    const cpMid = chestpiece === 'bell' ? 0.65 : (chestpiece === 'diaphragm' ? 1.08 : 1.0);
+    const cpHigh = chestpiece === 'bell' ? 0.28 : (chestpiece === 'diaphragm' ? 1.28 : 1.0);
+
+    // Posture factors
+    const latBoost = posture === 'left_lateral' ? 1.95 : 1.0; // ~+5.8 dB
+    const fwdBoost = posture === 'leaning_forward' ? 1.80 : 1.0; // ~+5.1 dB
+    const factors = [chestpiece === 'bell' ? 'ベル型' : (chestpiece === 'diaphragm' ? '膜型' : '広帯域')];
+    if (posture === 'left_lateral') factors.push('左側臥位');
+    if (posture === 'leaning_forward') factors.push('座位前屈');
+    if (breathHold) factors.push('息止め');
+
+    // 2. Heart sound components (M1, T1, A2, P2)
+    let m1 = 0, t1 = 0, a2 = 0, p2 = 0, s3 = 0, s4 = 0, murMain = 0, murRad = 0;
+
+    if (view === 'anterior') {
+      // M1 max at M(254,266)
+      m1 = clamp(1.00 * g2(x, y, 254, 266, 36, 34) + 0.42 * g2(x, y, 218, 246, 30, 30) + 0.24 * g2(x, y, 180, 186, 34, 34) + 0.28 * g2(x, y, 292, 232, 24, 30) + 0.08 * g2(x, y, 200, 92, 26, 26));
+      // T1 max at T(218,246)
+      t1 = clamp(1.00 * g2(x, y, 218, 246, 30, 30) + 0.30 * g2(x, y, 254, 266, 32, 30) + 0.38 * g2(x, y, 220, 212, 26, 26));
+      // A2 max at A(180,186), strong at Erb & carotids
+      a2 = clamp(1.00 * g2(x, y, 180, 186, 34, 32) + 0.78 * g2(x, y, 220, 212, 32, 30) + 0.72 * g2(x, y, 182, 92, 22, 28) + 0.68 * g2(x, y, 218, 92, 22, 28) + 0.38 * g2(x, y, 220, 186, 28, 28) + 0.32 * g2(x, y, 254, 266, 36, 36));
+      // P2 max at P(220,186)
+      p2 = clamp(1.00 * g2(x, y, 220, 186, 30, 28) + 0.56 * g2(x, y, 220, 212, 26, 26) + 0.20 * g2(x, y, 180, 186, 26, 26) + 0.22 * g2(x, y, 218, 246, 28, 28) + 0.08 * g2(x, y, 254, 266, 32, 32));
+
+      // Extra sounds (strictly localized to M)
+      if (heartCase === 's3') s3 = clamp(1.00 * g2(x, y, 254, 266, 24, 22) * latBoost * cpLow);
+      if (heartCase === 's4' && !isAF) s4 = clamp(1.00 * g2(x, y, 254, 266, 24, 22) * latBoost * cpLow);
+
+      // Murmurs & Radiation
+      if (heartCase === 'as') {
+        murMain = clamp((1.00 * g2(x, y, 180, 186, 30, 28) + 0.52 * g2(x, y, 220, 212, 26, 26)) * fwdBoost * cpMid);
+        murRad = clamp(0.84 * Math.max(g2(x, y, 182, 92, 22, 32), g2(x, y, 218, 92, 22, 32)) + 0.30 * g2(x, y, 254, 266, 28, 28));
+        if (posture === 'leaning_forward') factors.push('AS増強');
+      } else if (heartCase === 'mr') {
+        murMain = clamp(1.00 * g2(x, y, 254, 266, 30, 28) * latBoost * cpMid);
+        murRad = clamp(0.80 * g2(x, y, 292, 232, 26, 36));
+        if (posture === 'left_lateral') factors.push('MR増強');
+      } else if (heartCase === 'ar') {
+        const hb = breathHold ? 1.38 : 0.78;
+        murMain = clamp(Math.max(1.00 * g2(x, y, 220, 212, 28, 28), 0.88 * g2(x, y, 180, 186, 26, 26)) * fwdBoost * hb * cpHigh);
+        murRad = clamp(0.42 * g2(x, y, 218, 246, 26, 28));
+        if (posture === 'leaning_forward' && breathHold) factors.push('AR増強');
+      } else if (heartCase === 'ms') {
+        // Very tight spatial sigma at M
+        murMain = clamp(1.00 * g2(x, y, 254, 266, 17, 16) * latBoost * cpLow);
+        if (posture === 'left_lateral') factors.push('MS増強');
+      } else if (heartCase === 'tr') {
+        const carv = (!breathHold && isInspiring) ? 1.75 : 1.0;
+        murMain = clamp(1.00 * g2(x, y, 218, 246, 28, 28) * carv * cpMid);
+        if (!breathHold && isInspiring) factors.push('Rivero-Carvallo');
+      }
+    } else {
+      // Posterior: heavily attenuated muffled distant heart sounds (max ~0.08–0.11)
+      const pHeart = g2(x, y, 176, 245, 58, 64);
+      m1 = 0.09 * pHeart; t1 = 0.06 * pHeart; a2 = 0.07 * pHeart; p2 = 0.06 * pHeart;
+      murMain = heartCase !== 'normal' ? 0.08 * pHeart : 0;
+      factors.push('背部心音遠達');
+    }
+
+    // Apply body mask
+    m1 *= bodyMask; t1 *= bodyMask; a2 *= bodyMask; p2 *= bodyMask;
+    s3 *= bodyMask; s4 *= bodyMask; murMain *= bodyMask; murRad *= bodyMask;
+
+    // 3. Lung breath sounds (3 separated layers) & adventitious sounds
+    let tracheal = 0, bronchovesicular = 0, vesicular = 0, adventitious = 0;
+
+    if (view === 'anterior') {
+      tracheal = 1.00 * g2(x, y, 200, 100, 16, 22);
+      bronchovesicular = Math.max(g2(x, y, 166, 174, 28, 28), g2(x, y, 234, 174, 28, 28));
+      vesicular = Math.max(
+        g2(x, y, 138, 218, 40, 44), g2(x, y, 262, 218, 40, 44),
+        g2(x, y, 134, 272, 42, 42), g2(x, y, 266, 272, 42, 42)
+      );
+      if (lungCase === 'fine_crackles') {
+        adventitious = Math.max(0.72 * g2(x, y, 134, 272, 44, 42), 0.72 * g2(x, y, 266, 272, 44, 42), 0.16 * g2(x, y, 200, 180, 46, 42));
+      } else if (lungCase === 'coarse_crackles') {
+        adventitious = Math.max(0.78 * g2(x, y, 134, 272, 46, 46), 0.78 * g2(x, y, 266, 272, 46, 46), 0.42 * g2(x, y, 138, 218, 44, 44));
+      } else if (lungCase === 'wheezes') {
+        adventitious = Math.max(0.85 * g2(x, y, 148, 220, 62, 74), 0.85 * g2(x, y, 252, 220, 62, 74), 0.65 * g2(x, y, 200, 120, 32, 40));
+      } else if (lungCase === 'rhonchi') {
+        adventitious = Math.max(1.00 * g2(x, y, 200, 166, 36, 44), 0.50 * g2(x, y, 136, 260, 46, 46), 0.50 * g2(x, y, 264, 260, 46, 46));
+      }
+    } else {
+      tracheal = 0.22 * g2(x, y, 200, 108, 18, 20);
+      bronchovesicular = Math.max(g2(x, y, 176, 176, 28, 30), g2(x, y, 224, 176, 28, 30), 0.85 * g2(x, y, 174, 222, 28, 30), 0.85 * g2(x, y, 226, 222, 28, 30));
+      vesicular = Math.max(
+        g2(x, y, 152, 280, 46, 48), g2(x, y, 248, 280, 46, 48),
+        g2(x, y, 128, 286, 38, 42), g2(x, y, 272, 286, 38, 42),
+        0.72 * g2(x, y, 152, 222, 40, 42), 0.72 * g2(x, y, 248, 222, 40, 42)
+      );
+      if (lungCase === 'fine_crackles') {
+        adventitious = Math.max(1.00 * g2(x, y, 152, 280, 48, 46), 1.00 * g2(x, y, 248, 280, 48, 46), 0.85 * g2(x, y, 128, 286, 38, 42), 0.85 * g2(x, y, 272, 286, 38, 42));
+      } else if (lungCase === 'coarse_crackles') {
+        adventitious = Math.max(1.00 * g2(x, y, 152, 280, 50, 50), 1.00 * g2(x, y, 248, 280, 50, 50), 0.65 * g2(x, y, 174, 222, 42, 44));
+      } else if (lungCase === 'wheezes') {
+        adventitious = Math.max(0.95 * g2(x, y, 152, 232, 66, 78), 0.95 * g2(x, y, 248, 232, 66, 78));
+      } else if (lungCase === 'rhonchi') {
+        adventitious = Math.max(1.00 * g2(x, y, 176, 178, 36, 46), 1.00 * g2(x, y, 224, 178, 36, 46), 0.50 * g2(x, y, 152, 280, 44, 44));
+      }
+      if (boneAtten < 0.75) factors.push('肩甲骨減衰');
+    }
+
+    tracheal = clamp(tracheal * bodyMask * boneAtten * cpHigh);
+    bronchovesicular = clamp(bronchovesicular * bodyMask * boneAtten * cpMid);
+    vesicular = clamp(vesicular * bodyMask * boneAtten * cpMid);
+    adventitious = clamp(adventitious * bodyMask * boneAtten * (lungCase === 'rhonchi' ? cpLow : cpHigh));
+
+    if (bodyMask < 0.35) factors.push('体表外/腹部減衰');
+
+    return {
+      m1, t1, a2, p2, s3, s4, murMain, murRad,
+      tracheal, bronchovesicular, vesicular, adventitious,
+      bodyMask, boneAtten, factors
+    };
+  }
+
+  /* ==================== 3. GLOBAL STATE ==================== */
+  const state = {
+    playing: false,
+    speed: 1.0,
+    breathHold: false,
+    holdRespVal: 0.45,
+    holdInsp: false,
+    quizOpen: false,
+    quizNoEcg: false,
+    quizRevealed: false,
+    anchorSim: 0,
+    anchorAc: 0,
+    quizCase: QUIZ_CASES[0],
+    view: 'anterior',
+    posture: 'supine',
+    zoom: 'full',
+    curVB: [0, 0, 400, 520],
+    tgtVB: [0, 0, 400, 520],
+    xray: 32,
+    showContour: true,
+    showGrid: false,
+    showLabels: true,
+    scopeX: 254,
+    scopeY: 266,
+    cpMode: 'diaphragm',
+    bellFc: 185,
+    diaFc: 115,
+    hGain: 1.00,
+    lGain: 0.90,
+    ambGain: 0.24,
+    rhythm: 'sinus',
+    bpm: 72,
+    rr: 14,
+    heart: 'normal',
+    lung: 'normal',
+    recordTab: 'sync',
+    paperMode: 'paper',
+    sweepMm: 25,
+    lead: 'II',
+    showWiggers: true,
+    caliperOn: false,
+    caliperA: null,
+    caliperB: null,
+    frozen: false,
+    frozenTime: 0,
+    activePhase: 'all',
+    simTime: 0,
+    beats: [],
+    nextBeatSim: 0,
+    nextBreathSim: 0,
+    customHeartBuf: null,
+    customLungBuf: null,
+    customHeartSrc: null,
+    customLungSrc: null,
+    field: null
+  };
+
+  /* ==================== 4. WEB AUDIO MULTI-BUS ENGINE ==================== */
+  let ac = null, masterG, analyser, cpHP, cpLP, cpShelf;
+  let busM1, busT1, busA2, busP2, busS3, busS4, busMurMain, busMurRad, heartSumG, heartLP;
+  let busFileH, busFileL;
+  let busTrac, busBv, busVes, busAdv, busBreathHold, lungSumG;
+  let ambG, whiteBuf, brownBuf, schedTimer = null, lastFric = 0;
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.display = 'block';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.style.display = 'none', 3200);
+  }
+
+  function createNoises(ctx) {
+    const len = ctx.sampleRate * 4;
+    whiteBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const wd = whiteBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) wd[i] = Math.random() * 2 - 1;
+    brownBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const bd = brownBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; bd[i] = last * 3.0; }
+  }
+
+  function initAudio() {
+    if (ac) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ac = new AC();
+    createNoises(ac);
+
+    // Chestpiece master DSP filter
+    cpHP = ac.createBiquadFilter(); cpHP.type = 'highpass'; cpHP.Q.value = 0.707;
+    cpLP = ac.createBiquadFilter(); cpLP.type = 'lowpass'; cpLP.Q.value = 0.707;
+    cpShelf = ac.createBiquadFilter(); cpShelf.type = 'lowshelf'; cpShelf.frequency.value = 65;
+
+    analyser = ac.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.72;
+    masterG = ac.createGain(); masterG.gain.value = 0.88;
+
+    cpHP.connect(cpLP); cpLP.connect(cpShelf); cpShelf.connect(analyser);
+    analyser.connect(masterG); masterG.connect(ac.destination);
+
+    // Heart 8 independent buses
+    heartLP = ac.createBiquadFilter(); heartLP.type = 'lowpass'; heartLP.Q.value = 0.7;
+    heartSumG = ac.createGain(); heartSumG.gain.value = state.hGain;
+    heartLP.connect(heartSumG); heartSumG.connect(cpHP);
+
+    const makeBus = (dest) => { const g = ac.createGain(); g.gain.value = 0.0; g.connect(dest); return g; };
+    busM1 = makeBus(heartLP); busT1 = makeBus(heartLP);
+    busA2 = makeBus(heartLP); busP2 = makeBus(heartLP);
+    busS3 = makeBus(heartLP); busS4 = makeBus(heartLP);
+    busMurMain = makeBus(heartLP); busMurRad = makeBus(heartLP);
+
+    // Lung 4 independent buses -> BreathHold -> cpHP
+    busBreathHold = ac.createGain(); busBreathHold.gain.value = 1.0;
+    lungSumG = ac.createGain(); lungSumG.gain.value = state.lGain * 0.75;
+    busBreathHold.connect(lungSumG); lungSumG.connect(cpHP);
+
+    busTrac = makeBus(busBreathHold);
+    busBv = makeBus(busBreathHold);
+    busVes = makeBus(busBreathHold);
+    busAdv = makeBus(busBreathHold);
+    busFileH = makeBus(heartSumG);
+    busFileL = makeBus(busBreathHold);
+
+    // Ambient stethoscope contact noise
+    ambG = ac.createGain(); ambG.gain.value = state.ambGain * 0.03;
+    const ambLP = ac.createBiquadFilter(); ambLP.type = 'lowpass'; ambLP.frequency.value = 95;
+    ambG.connect(ambLP); ambLP.connect(cpHP);
+    const ambSrc = ac.createBufferSource(); ambSrc.buffer = brownBuf; ambSrc.loop = true; ambSrc.connect(ambG); ambSrc.start();
+
+    // Continuous noise sources for tracheal / bronchovesicular / vesicular
+    const startContLung = (bus, freq, q) => {
+      const src = ac.createBufferSource(); src.buffer = whiteBuf; src.loop = true;
+      const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+      const env = ac.createGain(); env.gain.value = 0;
+      src.connect(bp); bp.connect(env); env.connect(bus); src.start();
+      return env;
+    };
+    busTrac._env = startContLung(busTrac, 660, 1.35);
+    busBv._env = startContLung(busBv, 420, 1.10);
+    busVes._env = startContLung(busVes, 260, 0.90);
+
+    applyDSP(true);
+    pushAcousticFieldToAudio(true);
+  }
+
+  function applyDSP(immediate = false) {
+    if (!ac) return;
+    const t = ac.currentTime, tc = immediate ? 0.001 : 0.025;
+    if (state.cpMode === 'bell') {
+      cpHP.frequency.setTargetAtTime(18, t, tc);
+      cpLP.frequency.setTargetAtTime(state.bellFc, t, tc);
+      cpShelf.gain.setTargetAtTime(3.2, t, tc);
+    } else if (state.cpMode === 'diaphragm') {
+      cpHP.frequency.setTargetAtTime(state.diaFc, t, tc);
+      cpLP.frequency.setTargetAtTime(1800, t, tc);
+      cpShelf.gain.setTargetAtTime(0, t, tc);
+    } else {
+      cpHP.frequency.setTargetAtTime(25, t, tc);
+      cpLP.frequency.setTargetAtTime(2000, t, tc);
+      cpShelf.gain.setTargetAtTime(0, t, tc);
+    }
+  }
+
+  function fmtDb(v) {
+    if (v <= 0.01) return '-∞';
+    const d = 20 * Math.log10(v);
+    return (d >= -0.05 ? '0.0' : d.toFixed(1)) + 'dB';
+  }
+
+  function pushAcousticFieldToAudio(immediate = false) {
+    const r = getRespAt(state.simTime);
+    const f = computeAcousticField({
+      view: state.view, x: state.scopeX, y: state.scopeY,
+      posture: state.posture, chestpiece: state.cpMode,
+      heartCase: state.heart, lungCase: state.lung,
+      isInspiring: r.inspiring, breathHold: state.breathHold,
+      isAF: state.rhythm === 'af'
+    });
+    state.field = f;
+
+    // Nearest landmark label
+    const map = LANDMARKS[state.view];
+    let best = null, bestD = Infinity;
+    for (const k in map) {
+      const lm = map[k];
+      const d = Math.hypot(state.scopeX - lm.x, state.scopeY - lm.y);
+      if (d < bestD) { bestD = d; best = lm; }
+    }
+    const spotText = state.showLabels ? (bestD < 48 ? best.name : (state.scopeY > 315 ? '腹部（強く減衰）' : (f.bodyMask < 0.35 ? '体表外（減衰）' : `${best.name} 付近`))) : '部位名非表示';
+    document.getElementById('liveSpotLabel').textContent = spotText;
+    document.getElementById('liveFactorText').textContent = f.factors.filter(x => !quizHidden() || !/増強|Rivero/.test(x)).join(' / ');
+
+    // Update live gain bars (exact values sent to Web Audio API)
+    const setBar = (barId, dbId, val) => {
+      const hide = quizHidden() && (barId === 'barMur' || barId === 'barAdv');
+      document.getElementById(barId).style.width = hide ? '0%' : Math.min(100, Math.round(val * 100)) + '%';
+      document.getElementById(dbId).textContent = hide ? '非表示' : fmtDb(val);
+    };
+    setBar('barS1', 'dbS1', Math.max(f.m1, f.t1));
+    setBar('barS2', 'dbS2', Math.max(f.a2, f.p2));
+    setBar('barMur', 'dbMur', Math.max(f.s3, f.s4, f.murMain, f.murRad));
+    setBar('barBody', 'dbBody', f.bodyMask * f.boneAtten);
+    setBar('barTrac', 'dbTrac', state.breathHold ? 0 : f.tracheal);
+    setBar('barBv', 'dbBv', state.breathHold ? 0 : f.bronchovesicular);
+    setBar('barVes', 'dbVes', state.breathHold ? 0 : f.vesicular);
+    setBar('barAdv', 'dbAdv', state.breathHold ? 0 : f.adventitious);
+
+    if (!ac) return;
+    const t = ac.currentTime, tc = immediate ? 0.001 : 0.025;
+    heartLP.frequency.setTargetAtTime(state.view === 'posterior' ? 145 : (state.cpMode === 'bell' ? 280 : 1200), t, tc);
+    heartSumG.gain.setTargetAtTime(state.hGain, t, tc);
+    lungSumG.gain.setTargetAtTime(state.lGain * 0.78, t, tc);
+    ambG.gain.setTargetAtTime(state.ambGain * 0.03, t, tc);
+
+    busM1.gain.setTargetAtTime(f.m1, t, tc);
+    busT1.gain.setTargetAtTime(f.t1, t, tc);
+    busA2.gain.setTargetAtTime(f.a2, t, tc);
+    busP2.gain.setTargetAtTime(f.p2, t, tc);
+    busS3.gain.setTargetAtTime(f.s3, t, tc);
+    busS4.gain.setTargetAtTime(f.s4, t, tc);
+    busMurMain.gain.setTargetAtTime(f.murMain, t, tc);
+    busMurRad.gain.setTargetAtTime(f.murRad, t, tc);
+
+    busFileH.gain.setTargetAtTime(Math.max(f.m1, f.t1, f.a2, f.p2), t, tc);
+    busFileL.gain.setTargetAtTime(Math.max(f.tracheal, f.bronchovesicular, f.vesicular), t, tc);
+    busTrac.gain.setTargetAtTime(f.tracheal, t, tc);
+    busBv.gain.setTargetAtTime(f.bronchovesicular, t, tc);
+    busVes.gain.setTargetAtTime(f.vesicular, t, tc);
+    busAdv.gain.setTargetAtTime(f.adventitious, t, tc);
+  }
+
+  function playFriction() {
+    if (!ac || !state.playing) return;
+    const now = ac.currentTime;
+    if (now - lastFric < 0.085) return;
+    lastFric = now;
+    const src = ac.createBufferSource(); src.buffer = whiteBuf;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 380 + Math.random() * 240; bp.Q.value = 2.4;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.012 + state.ambGain * 0.03, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    src.connect(bp); bp.connect(g); g.connect(cpHP);
+    src.start(now, Math.random() * 2, 0.085);
+  }
+
+  /* ==================== 5. MASTER CLOCK & BEAT EVENT ==================== */
+  function getRespAt(t) {
+    if (state.breathHold) return { val: state.holdRespVal, inspiring: state.holdInsp };
+    const period = 60 / state.rr;
+    const ph = ((t % period) + period) % period / period;
+    const inspRatio = state.lung === 'wheezes' ? 0.34 : 0.54;
+    if (ph < inspRatio) return { val: 0.5 - 0.5 * Math.cos(Math.PI * (ph / inspRatio)), inspiring: true };
+    return { val: 0.5 + 0.5 * Math.cos(Math.PI * ((ph - inspRatio) / (1 - inspRatio))), inspiring: false };
+  }
+
+  function syncClock() {
+    if (state.playing && ac) state.simTime = state.anchorSim + (ac.currentTime - state.anchorAc) * state.speed;
+  }
+  function anchorClock() { state.anchorSim = state.simTime; state.anchorAc = ac ? ac.currentTime : 0; }
+  function alignBreath() { const p = 60 / state.rr; state.nextBreathSim = Math.floor(state.simTime / p) * p; }
+
+  function createBeatEvent(tStart, prevRR) {
+    const isAF = state.rhythm === 'af';
+    const baseRR = 60 / state.bpm;
+    const rr = isAF ? Math.max(0.42, Math.min(1.25, baseRR * (0.68 + Math.random() * 0.68))) : baseRR;
+    const qt = 0.418 * Math.sqrt(rr);
+    const pStart = tStart - 0.16, qrsStart = tStart - 0.025, qrsEnd = tStart + 0.059;
+    const tPeak = qrsEnd + qt * 0.48, tEnd = qrsStart + qt;
+    const resp = getRespAt(tStart);
+    const splitSec = resp.inspiring ? 0.052 : 0.012;
+    return {
+      tStart, rr, prevRR, isAF, pStart, qrsStart, qrsEnd, tPeak, tEnd,
+      s1Time: qrsEnd - 0.008, a2Time: tEnd - 0.005, p2Time: tEnd - 0.005 + splitSec,
+      osTime: tEnd + 0.072, s3Time: tEnd + 0.155, s4Time: tStart - 0.090,
+      inspiring: resp.inspiring
+    };
+  }
+
+  function seedBeats(centerT) {
+    state.beats = [];
+    let t = centerT - 6.0, prev = 60 / state.bpm;
+    while (t < centerT + 0.8) { const ev = createBeatEvent(t, prev); state.beats.push(ev); prev = ev.rr; t += ev.rr; }
+    state.nextBeatSim = t;
+    state.nextBreathSim = Math.ceil(centerT / (60 / state.rr)) * (60 / state.rr);
+    updateVitalsUI(state.beats[state.beats.length - 1]);
+  }
+
+  function updateVitalsUI(ev) {
+    if (!ev) return;
+    document.getElementById('vHR').textContent = state.rhythm === 'af' ? `${state.bpm}*` : String(Math.round(60 / ev.rr));
+    document.getElementById('vRR').textContent = String(state.rr);
+    document.getElementById('vPR').textContent = ev.isAF ? '---' : '160';
+    document.getElementById('vQRS').textContent = '84';
+    document.getElementById('vQT').textContent = `${Math.round((ev.tEnd - ev.qrsStart) * 1000)}/${Math.round(((ev.tEnd - ev.qrsStart) / Math.sqrt(ev.rr)) * 1000)}`;
+    document.getElementById('vRhythm').textContent = ev.isAF ? '心房細動' : '洞調律';
+  }
+
+  function synthThump(bus, when, f0, f1, dur, amp, bpF) {
+    const osc = ac.createOscillator(); osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, when); osc.frequency.exponentialRampToValueAtTime(f1, when + dur * 0.85);
+    const og = ac.createGain(); og.gain.setValueAtTime(0.0001, when); og.gain.linearRampToValueAtTime(amp, when + 0.01); og.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    osc.connect(og); og.connect(bus); osc.start(when); osc.stop(when + dur + 0.02);
+
+    const ns = ac.createBufferSource(); ns.buffer = whiteBuf;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = bpF; bp.Q.value = 1.6;
+    const ng = ac.createGain(); ng.gain.setValueAtTime(0.0001, when); ng.gain.linearRampToValueAtTime(amp * 0.42, when + 0.008); ng.gain.exponentialRampToValueAtTime(0.0001, when + dur * 0.7);
+    ns.connect(bp); bp.connect(ng); ng.connect(bus); ns.start(when, Math.random() * 2, dur + 0.02);
+  }
+
+  function synthMurmur(bus, when, dur, freq, q, envFn, rough = 0) {
+    const src = ac.createBufferSource(); src.buffer = whiteBuf;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+    const g = ac.createGain(); envFn(g.gain, when, dur);
+    src.connect(bp);
+    if (rough > 0) {
+      const lfo = ac.createOscillator(); lfo.frequency.value = 40;
+      const lg = ac.createGain(); lg.gain.value = rough;
+      lfo.connect(lg); lg.connect(g.gain); lfo.start(when); lfo.stop(when + dur + 0.04);
+    }
+    bp.connect(g); g.connect(bus); src.start(when, Math.random() * 2, dur + 0.04);
+  }
+
+  function scheduleBeatAudio(ev, simNow, acNow) {
+    if (state.customHeartBuf) return;
+    const mapT = (st) => acNow + (st - simNow) / state.speed;
+    const inv = 1 / state.speed;
+    const s1m = (state.heart === 'ms' ? 1.35 : 1.0) * (ev.isAF ? Math.max(0.68, Math.min(1.42, 0.85 / ev.prevRR)) : 1.0);
+
+    const s1T = Math.max(acNow, mapT(ev.s1Time));
+    synthThump(busM1, s1T, 85, 42, 0.105, 0.62 * s1m, 78);
+    synthThump(busT1, s1T + 0.020, 78, 36, 0.095, 0.52 * s1m, 70);
+
+    const a2T = Math.max(acNow, mapT(ev.a2Time));
+    const p2T = Math.max(acNow, mapT(ev.p2Time));
+    synthThump(busA2, a2T, 155, 80, 0.082, 0.54, 138);
+    synthThump(busP2, p2T, 165, 85, 0.080, 0.50, 148);
+
+    const sysDur = (ev.a2Time - ev.s1Time) * inv;
+    const diaDur = Math.max(0.20, (ev.tStart + ev.rr - ev.a2Time) * inv);
+
+    if (state.heart === 's3') {
+      synthThump(busS3, Math.max(acNow, mapT(ev.s3Time)), 62, 26, 0.11, 0.42, 46);
+    } else if (state.heart === 's4' && !ev.isAF) {
+      const s4t = mapT(ev.s4Time); if (s4t >= acNow) synthThump(busS4, s4t, 56, 22, 0.10, 0.40, 42);
+    } else if (state.heart === 'as') {
+      const env = (g, t0, d) => { g.setValueAtTime(0.0001, t0); g.linearRampToValueAtTime(0.42, t0 + d * 0.48); g.exponentialRampToValueAtTime(0.0001, t0 + d); };
+      synthMurmur(busMurMain, s1T + 0.04, Math.max(0.08, sysDur - 0.06), 270, 1.3, env, 0.09);
+      synthMurmur(busMurRad, s1T + 0.04, Math.max(0.08, sysDur - 0.06), 310, 1.5, env, 0.05);
+    } else if (state.heart === 'mr' || state.heart === 'tr') {
+      const env = (g, t0, d) => { g.setValueAtTime(0.0001, t0); g.linearRampToValueAtTime(0.36, t0 + 0.02); g.setValueAtTime(0.36, t0 + Math.max(0.03, d - 0.03)); g.exponentialRampToValueAtTime(0.0001, t0 + d); };
+      synthMurmur(busMurMain, s1T + 0.01, sysDur, 360, 1.8, env);
+      if (state.heart === 'mr') synthMurmur(busMurRad, s1T + 0.01, sysDur, 380, 1.9, env);
+    } else if (state.heart === 'ar') {
+      const env = (g, t0, d) => { g.setValueAtTime(0.0001, t0); g.linearRampToValueAtTime(0.36, t0 + 0.018); g.exponentialRampToValueAtTime(0.0001, t0 + d); };
+      synthMurmur(busMurMain, a2T + 0.01, diaDur * 0.8, 500, 2.1, env);
+      synthMurmur(busMurRad, a2T + 0.01, diaDur * 0.72, 480, 2.1, env);
+    } else if (state.heart === 'ms') {
+      synthThump(busMurMain, Math.max(acNow, mapT(ev.osTime)), 300, 175, 0.03, 0.22, 280);
+      synthMurmur(busMurMain, Math.max(acNow, mapT(ev.osTime)) + 0.015, Math.max(0.10, diaDur - 0.10), 82, 1.35, (g, t0, d) => {
+        g.setValueAtTime(0.0001, t0); g.linearRampToValueAtTime(0.42, t0 + 0.035); g.linearRampToValueAtTime(0.20, t0 + d * 0.65);
+        g.linearRampToValueAtTime(ev.isAF ? 0.16 : 0.48, t0 + d * 0.92); g.exponentialRampToValueAtTime(0.0001, t0 + d);
+      });
+    }
+  }
+
+  function scheduleCrackle(when, fine) {
+    if (when < ac.currentTime) return;
+    const src = ac.createBufferSource(); src.buffer = whiteBuf;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fine ? (850 + Math.random() * 1100) : (160 + Math.random() * 240); bp.Q.value = fine ? 3.5 : 2.1;
+    const dur = fine ? 0.004 : 0.014;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, when); g.gain.linearRampToValueAtTime(fine ? 0.22 : 0.26, when + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    src.connect(bp); bp.connect(g); g.connect(busAdv); src.start(when, Math.random() * 2, dur + 0.01);
+  }
+
+  function scheduleContinuousAdv(when, dur, isWheeze) {
+    if (when < ac.currentTime - 0.05) return;
+    const freqs = isWheeze ? [520, 690, 880] : [132, 168];
+    const amp = isWheeze ? 0.075 : 0.12;
+    freqs.forEach((f, i) => {
+      const osc = ac.createOscillator(); osc.type = isWheeze ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f + (Math.random() - 0.5) * 14, when); osc.frequency.linearRampToValueAtTime(f * 0.95, when + dur);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, when); g.gain.linearRampToValueAtTime(amp * (i === 0 ? 1 : 0.65), when + 0.08);
+      g.gain.setValueAtTime(amp * (i === 0 ? 0.85 : 0.55), when + dur * 0.72); g.exponentialRampToValueAtTime(0.0001, when + dur);
+      osc.connect(g); g.connect(busAdv); osc.start(when); osc.stop(when + dur + 0.04);
+    });
+  }
+
+  function scheduleBreathAudio(simStart, simNow, acNow) {
+    if (state.customLungBuf || state.breathHold) return;
+    const period = (60 / state.rr) / state.speed;
+    const isWh = state.lung === 'wheezes';
+    const inspRatio = isWh ? 0.34 : 0.54;
+    const inspDur = period * inspRatio, expDur = period - inspDur;
+    const start = acNow + (simStart - simNow) / state.speed; // 周期の途中からでも位相を合わせる
+    const when = Math.max(0, start);
+
+    // 1. Tracheal: I:E = 1:1.1 with distinct pause
+    const eT = busTrac._env.gain; eT.cancelScheduledValues(when);
+    eT.setValueAtTime(0.0001, when); eT.linearRampToValueAtTime(0.28, when + inspDur * 0.45); eT.exponentialRampToValueAtTime(0.002, when + inspDur * 0.92);
+    eT.setValueAtTime(0.002, when + inspDur + 0.08); eT.linearRampToValueAtTime(0.28, when + inspDur + expDur * 0.32); eT.exponentialRampToValueAtTime(0.0001, when + period - 0.04);
+
+    // 2. Bronchovesicular: I ≈ E
+    const eB = busBv._env.gain; eB.cancelScheduledValues(when);
+    eB.setValueAtTime(0.0001, when); eB.linearRampToValueAtTime(0.24, when + inspDur * 0.48); eB.linearRampToValueAtTime(0.02, when + inspDur);
+    eB.linearRampToValueAtTime(0.22, when + inspDur + expDur * 0.30); eB.exponentialRampToValueAtTime(0.0001, when + period - 0.04);
+
+    // 3. Vesicular: long soft inspiration, short fading expiration
+    const eV = busVes._env.gain; eV.cancelScheduledValues(when);
+    eV.setValueAtTime(0.0001, when); eV.linearRampToValueAtTime(0.28, when + inspDur * 0.52); eV.linearRampToValueAtTime(0.06, when + inspDur);
+    eV.linearRampToValueAtTime(0.11, when + inspDur + expDur * 0.18); eV.exponentialRampToValueAtTime(0.0001, when + inspDur + expDur * 0.55);
+
+    if (state.lung === 'fine_crackles') for (let i = 0; i < 11; i++) scheduleCrackle(when + inspDur * (0.50 + Math.random() * 0.46), true);
+    else if (state.lung === 'coarse_crackles') for (let i = 0; i < 6; i++) scheduleCrackle(when + inspDur * (0.12 + Math.random() * 0.65), false);
+    else if (state.lung === 'wheezes') scheduleContinuousAdv(when + inspDur + 0.05, expDur * 0.78, true);
+    else if (state.lung === 'rhonchi') scheduleContinuousAdv(when + inspDur + 0.04, expDur * 0.72, false);
+  }
+
+  function runScheduler() {
+    if (!state.playing || !ac) return;
+    syncClock();
+    const acNow = ac.currentTime;
+    const ahead = document.hidden ? 1.5 : 0.12;
+    if (state.nextBeatSim < state.simTime - 0.3) { seedBeats(state.simTime); alignBreath(); }
+    while (state.nextBeatSim < state.simTime + ahead) {
+      const prev = state.beats.length ? state.beats[state.beats.length - 1].rr : (60 / state.bpm);
+      const ev = createBeatEvent(state.nextBeatSim, prev);
+      state.beats.push(ev); if (state.beats.length > 26) state.beats.shift();
+      scheduleBeatAudio(ev, state.simTime, acNow); updateVitalsUI(ev);
+      state.nextBeatSim += ev.rr;
+    }
+    if (!state.breathHold) {
+      while (state.nextBreathSim < state.simTime + ahead) {
+        scheduleBreathAudio(state.nextBreathSim, state.simTime, acNow);
+        state.nextBreathSim += 60 / state.rr;
+      }
+    }
+  }
+
+  /* ==================== 6. ECG / PCG (COUPLED TO SPATIAL FIELD) / WIGGERS ==================== */
+  const gauss1 = (x, mu, sd) => Math.exp(-0.5 * ((x - mu) / sd) ** 2);
+
+  function sampleECG(t) {
+    const lead = state.lead;
+    const isLVH = (state.heart === 'as' || state.heart === 's4') && lead === 'V5';
+    let v = 0.025 * (getRespAt(t).val - 0.5);
+    for (let i = state.beats.length - 1; i >= 0; i--) {
+      const ev = state.beats[i];
+      if (t < ev.pStart - 0.08 || t > ev.tEnd + 0.16) continue;
+      if (ev.isAF) v += 0.042 * Math.sin(t * 36) + 0.028 * Math.sin(t * 53 + 1.1);
+      else if (lead === 'V1') v += 0.08 * gauss1(t, ev.pStart + 0.03, 0.018) - 0.07 * gauss1(t, ev.pStart + 0.068, 0.018);
+      else v += 0.14 * gauss1(t, ev.pStart + 0.045, 0.024);
+
+      if (lead === 'V1') v += 0.28 * gauss1(t, ev.tStart - 0.004, 0.009) - 0.78 * gauss1(t, ev.tStart + 0.024, 0.012);
+      else if (lead === 'V5') v += -0.10 * gauss1(t, ev.qrsStart + 0.008, 0.007) + (isLVH ? 1.55 : 1.25) * gauss1(t, ev.tStart + 0.008, 0.010) - 0.16 * gauss1(t, ev.qrsEnd - 0.012, 0.010);
+      else v += -0.09 * gauss1(t, ev.qrsStart + 0.008, 0.007) + 1.05 * gauss1(t, ev.tStart + 0.006, 0.010) - 0.22 * gauss1(t, ev.qrsEnd - 0.010, 0.010);
+
+      v += (isLVH ? -0.12 : (lead === 'V1' ? 0.06 : 0.28)) * gauss1(t, ev.tPeak, t < ev.tPeak ? 0.048 : 0.032);
+      break;
+    }
+    return v;
+  }
+
+  /**
+   * PCG strictly reflects current spatial gains (M1, T1, A2, P2, S3, S4, MurMain, MurRad).
+   */
+  function samplePCG(t) {
+    const f = state.field;
+    if (!f) return 0;
+    let env = 0;
+    for (let i = state.beats.length - 1; i >= 0; i--) {
+      const ev = state.beats[i];
+      if (t < ev.tStart - 0.18 || t > ev.tStart + ev.rr + 0.05) continue;
+      const s1m = (state.heart === 'ms' ? 1.3 : 1.0) * (ev.isAF ? Math.max(0.7, Math.min(1.4, 0.85 / ev.prevRR)) : 1.0);
+      env += 0.85 * f.m1 * s1m * gauss1(t, ev.s1Time, 0.016);
+      env += 0.65 * f.t1 * s1m * gauss1(t, ev.s1Time + 0.020, 0.015);
+      env += 0.82 * f.a2 * gauss1(t, ev.a2Time, 0.013);
+      env += 0.72 * f.p2 * gauss1(t, ev.p2Time, 0.012);
+
+      if (state.heart === 's3') env += 0.62 * f.s3 * gauss1(t, ev.s3Time, 0.020);
+      if (state.heart === 's4' && !ev.isAF) env += 0.58 * f.s4 * gauss1(t, ev.s4Time, 0.019);
+
+      const mAmp = Math.max(f.murMain, f.murRad);
+      if (state.heart === 'as' && t > ev.s1Time + 0.035 && t < ev.a2Time - 0.02) {
+        const u = (t - (ev.s1Time + 0.035)) / Math.max(0.05, ev.a2Time - ev.s1Time - 0.055);
+        env += 0.68 * mAmp * Math.sin(Math.PI * u);
+      } else if ((state.heart === 'mr' || state.heart === 'tr') && t > ev.s1Time + 0.01 && t < ev.a2Time - 0.01) {
+        env += 0.52 * mAmp;
+      } else if (state.heart === 'ar' && t > ev.a2Time + 0.01 && t < ev.tStart + ev.rr - 0.08) {
+        env += 0.56 * mAmp * Math.exp(-(t - (ev.a2Time + 0.01)) * 4.2);
+      } else if (state.heart === 'ms' && t > ev.osTime - 0.015 && t < ev.tStart + ev.rr - 0.04) {
+        env += 0.42 * f.murMain * gauss1(t, ev.osTime, 0.008);
+        const u = (t - ev.osTime) / Math.max(0.05, ev.tStart + ev.rr - ev.osTime - 0.04);
+        env += 0.46 * f.murMain * (0.45 + 0.55 * Math.pow(1 - u, 2)) + (!ev.isAF && u > 0.72 ? 0.34 * f.murMain * (u - 0.72) / 0.28 : 0);
+      }
+      break;
+    }
+    const carrier = Math.sin(t * 210) * 0.55 + Math.sin(t * 470) * 0.30 + Math.sin(t * 890) * 0.15;
+    return env * state.hGain * carrier;
+  }
+
+  function sampleWiggers(t) {
+    for (let i = state.beats.length - 1; i >= 0; i--) {
+      const ev = state.beats[i];
+      if (t < ev.tStart - 0.18 || t > ev.tStart + ev.rr) continue;
+      let lv = 8, ao = 82, la = 8;
+      if (t >= ev.s1Time && t < ev.a2Time) {
+        const u = (t - ev.s1Time) / Math.max(0.05, ev.a2Time - ev.s1Time);
+        lv = 8 + 114 * Math.sin(Math.PI * Math.pow(u, 0.85)); ao = u < 0.14 ? 80 + 4 * u : Math.max(82, lv - 2);
+      } else if (t >= ev.a2Time) {
+        const d = t - ev.a2Time, u = d / Math.max(0.1, ev.tStart + ev.rr - ev.a2Time);
+        lv = 8 + 74 * Math.exp(-d * 18); ao = 80 + 26 * Math.exp(-d * 3.8) + 5 * gauss1(d, 0.04, 0.015);
+        la = 8 + 6 * gauss1(u, 0.22, 0.12) + (!ev.isAF ? 5 * gauss1(u, 0.86, 0.07) : 0);
+      } else if (!ev.isAF && t > ev.pStart) {
+        la = 8 + 6 * gauss1(t, ev.pStart + 0.07, 0.025); lv = 8 + 5 * gauss1(t, ev.pStart + 0.07, 0.025);
+      }
+      return { ao, lv, la };
+    }
+    return { ao: 82, lv: 8, la: 8 };
+  }
+
+  /* ==================== 7. TORSO CONTOUR & HOTSPOTS ==================== */
+  function renderAcousticContours() {
+    const layer = document.getElementById('contourLayer');
+    layer.innerHTML = '';
+    if (!state.showContour || state.quizOpen) return;
+
+    const addRing = (cx, cy, rx, ry, color, op, dash = '') => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+      el.setAttribute('cx', cx); el.setAttribute('cy', cy);
+      el.setAttribute('rx', rx); el.setAttribute('ry', ry);
+      el.setAttribute('fill', color); el.setAttribute('fill-opacity', op);
+      el.setAttribute('stroke', color); el.setAttribute('stroke-width', '0.9');
+      el.setAttribute('stroke-opacity', op * 2.4);
+      if (dash) el.setAttribute('stroke-dasharray', dash);
+      layer.appendChild(el);
+    };
+
+    if (state.view === 'anterior') {
+      if (state.heart === 'as') {
+        addRing(180, 186, 36, 32, '#9E2A2B', 0.16);
+        addRing(182, 92, 20, 28, '#9E2A2B', 0.14, '3 2');
+        addRing(218, 92, 20, 28, '#9E2A2B', 0.14, '3 2');
+      } else if (state.heart === 'mr') {
+        addRing(254, 266, 34, 30, '#9E2A2B', 0.16);
+        addRing(292, 232, 24, 34, '#9E2A2B', 0.14, '3 2');
+      } else if (state.heart === 'ar') {
+        addRing(220, 212, 32, 30, '#9E2A2B', 0.16);
+        addRing(180, 186, 28, 26, '#9E2A2B', 0.14);
+      } else if (state.heart === 'ms' || state.heart === 's3' || state.heart === 's4') {
+        addRing(254, 266, state.heart === 'ms' ? 20 : 26, state.heart === 'ms' ? 18 : 24, '#9E2A2B', 0.22);
+      } else if (state.heart === 'tr') {
+        addRing(218, 246, 32, 30, '#9E2A2B', 0.16);
+      }
+      if (state.lung === 'fine_crackles' || state.lung === 'coarse_crackles') {
+        addRing(134, 272, 42, 38, '#3E6350', 0.12, '3 2');
+        addRing(266, 272, 42, 38, '#3E6350', 0.12, '3 2');
+      } else if (state.lung === 'rhonchi') {
+        addRing(200, 166, 38, 40, '#3E6350', 0.12, '3 2');
+      }
+    } else {
+      if (state.lung === 'fine_crackles' || state.lung === 'coarse_crackles') {
+        addRing(152, 280, 44, 42, '#3E6350', 0.16);
+        addRing(248, 280, 44, 42, '#3E6350', 0.16);
+      } else if (state.lung === 'rhonchi') {
+        addRing(176, 178, 34, 42, '#3E6350', 0.14);
+        addRing(224, 178, 34, 42, '#3E6350', 0.14);
+      }
+    }
+  }
+
+  function renderHotspots() {
+    const layer = document.getElementById('hotspotsLayer');
+    layer.innerHTML = '';
+    const map = LANDMARKS[state.view];
+    for (const k in map) {
+      const s = map[k];
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'hs-node');
+      g.setAttribute('transform', `translate(${s.x},${s.y})`);
+      const col = s.type === 'heart' ? '#9E2A2B' : '#3E6350';
+      const r = s.label.length <= 1 ? 10 : 11;
+      g.innerHTML = `<circle class="hs-ring" r="${r}" fill="${col}" fill-opacity="0.14" stroke="${col}" stroke-width="1.1"/>
+        <text text-anchor="middle" y="3" fill="#1B201E" font-size="${s.label.length > 2 ? 6.5 : 8}" font-weight="700" style="display:${state.showLabels ? 'inline' : 'none'};">${s.label}</text>`;
+      g.addEventListener('click', (e) => { e.stopPropagation(); moveScope(s.x, s.y); });
+      layer.appendChild(g);
+    }
+  }
+
+  function renderQuickJumps() {
+    const bar = document.getElementById('quickJumpBar');
+    bar.innerHTML = '';
+    QUICK_JUMPS[state.view].forEach(([id, txt]) => {
+      const lm = LANDMARKS[state.view][id];
+      const b = document.createElement('button');
+      b.className = 'qjump-btn' + (Math.hypot(state.scopeX - lm.x, state.scopeY - lm.y) < 10 ? ' active' : '');
+      b.textContent = txt;
+      b.addEventListener('click', () => moveScope(lm.x, lm.y));
+      bar.appendChild(b);
+    });
+  }
+
+  function moveScope(x, y) {
+    state.scopeX = Math.max(12, Math.min(388, x));
+    state.scopeY = Math.max(28, Math.min(488, y));
+    document.getElementById('chestpiece').setAttribute('transform', `translate(${state.scopeX},${state.scopeY})`);
+    const sx = state.scopeX + 16, sy = state.scopeY;
+    const d = `M ${sx} ${sy} C ${sx + 58} ${sy + 14}, 348 370, 394 510`;
+    document.getElementById('tubePath').setAttribute('d', d);
+    document.getElementById('tubeShadow').setAttribute('d', d);
+    pushAcousticFieldToAudio();
+    renderQuickJumps();
+    playFriction();
+  }
+
+  /* ==================== 8. CANVAS RENDERING ==================== */
+  function resizeCanvas(c) {
+    const r = c.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(100, Math.floor(r.width * dpr));
+    const h = Math.max(60, Math.floor(r.height * dpr));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return { w, h, dpr };
+  }
+
+  function renderSync() {
+    const c = document.getElementById('syncCanvas');
+    const { w, h, dpr } = resizeCanvas(c);
+    const ctx = c.getContext('2d');
+    const paper = state.paperMode === 'paper';
+    const nowT = state.frozen ? state.frozenTime : state.simTime;
+
+    ctx.fillStyle = paper ? '#FFFDF9' : '#121816';
+    ctx.fillRect(0, 0, w, h);
+
+    const pxPerMm = 4.2 * dpr, pxPerSec = state.sweepMm * pxPerMm;
+    const calW = 34 * dpr, plotW = w - calW, spanSec = plotW / pxPerSec, tLeft = nowT - spanSec;
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = paper ? '#F1DCDC' : '#1A2621';
+    ctx.beginPath();
+    for (let x = 0; x < w; x += pxPerMm) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); }
+    for (let y = 0; y < h; y += pxPerMm) { ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); }
+    ctx.stroke();
+
+    ctx.strokeStyle = paper ? '#E2B8B8' : '#253830';
+    ctx.beginPath();
+    for (let x = 0; x < w; x += pxPerMm * 5) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); }
+    for (let y = 0; y < h; y += pxPerMm * 5) { ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); }
+    ctx.stroke();
+
+    // Inspiratory subtle band
+    ctx.fillStyle = paper ? 'rgba(62,99,80,0.06)' : 'rgba(92,163,128,0.08)';
+    for (let x = calW; x < w; x += 4 * dpr) {
+      if (getRespAt(tLeft + ((x - calW) / plotW) * spanSec).inspiring && !state.breathHold) ctx.fillRect(x, 0, 4 * dpr, h);
+    }
+
+    const showW = state.showWiggers;
+    const yECG = showW ? h * 0.20 : h * 0.25, yPCG = showW ? h * 0.45 : h * 0.57, yWig = h * 0.72, yResp = showW ? h * 0.90 : h * 0.85;
+    const mVpx = pxPerMm * 10 * 0.72;
+
+    // Active phase highlight
+    if (state.activePhase !== 'all' && state.beats.length) {
+      const ev = state.beats[Math.max(0, state.beats.length - 2)];
+      let s = ev.pStart, e = ev.tEnd;
+      if (state.activePhase === 'p_wave') { s = ev.pStart; e = ev.qrsStart; }
+      else if (state.activePhase === 's1') { s = ev.qrsStart; e = ev.qrsEnd + 0.02; }
+      else if (state.activePhase === 'st') { s = ev.qrsEnd; e = ev.a2Time; }
+      else if (state.activePhase === 's2') { s = ev.tPeak; e = ev.p2Time + 0.06; }
+      else if (state.activePhase === 'diastole') { s = ev.a2Time; e = ev.tStart + ev.rr; }
+      const x1 = calW + ((s - tLeft) / spanSec) * plotW, x2 = calW + ((e - tLeft) / spanSec) * plotW;
+      ctx.fillStyle = paper ? 'rgba(31,78,95,0.12)' : 'rgba(120,190,210,0.16)';
+      ctx.fillRect(Math.max(calW, x1), 0, Math.max(0, x2 - Math.max(calW, x1)), h);
+    }
+
+    // Cal pulse
+    const cCol = paper ? '#1B201E' : '#6FD49B';
+    ctx.strokeStyle = cCol; ctx.lineWidth = 1.4 * dpr;
+    ctx.beginPath(); ctx.moveTo(4 * dpr, yECG); ctx.lineTo(10 * dpr, yECG); ctx.lineTo(10 * dpr, yECG - mVpx); ctx.lineTo(24 * dpr, yECG - mVpx); ctx.lineTo(24 * dpr, yECG); ctx.lineTo(30 * dpr, yECG); ctx.stroke();
+
+    ctx.font = `600 ${9 * dpr}px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = paper ? '#1B201E' : '#CBD5D0'; ctx.fillText(`ECG ${state.lead}`, 4 * dpr, 12 * dpr);
+    ctx.fillStyle = paper ? '#1F4E5F' : '#7BC4D4'; ctx.fillText('PCG', 4 * dpr, (yECG + yPCG) / 2 + 12 * dpr);
+    if (showW) { ctx.fillStyle = paper ? '#9E2A2B' : '#E08E85'; ctx.fillText('Ao/LV/LA', 4 * dpr, (yPCG + yWig) / 2 + 9 * dpr); }
+    ctx.fillStyle = paper ? '#3E6350' : '#85C4A0'; ctx.fillText('RESP', 4 * dpr, yResp - 10 * dpr);
+
+    // ECG trace
+    ctx.strokeStyle = cCol; ctx.lineWidth = 1.4 * dpr;
+    ctx.beginPath();
+    for (let x = calW; x < w; x += dpr) {
+      const y = yECG - sampleECG(tLeft + ((x - calW) / plotW) * spanSec) * mVpx;
+      if (x === calW) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // PCG trace (DIRECTLY COUPLED TO SPATIAL FIELD)
+    ctx.strokeStyle = paper ? '#1F4E5F' : '#6CC2D6'; ctx.lineWidth = 1.15 * dpr;
+    ctx.beginPath();
+    for (let x = calW; x < w; x += dpr) {
+      const y = yPCG - samplePCG(tLeft + ((x - calW) / plotW) * spanSec) * (28 * dpr);
+      if (x === calW) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Wiggers
+    if (showW) {
+      const drawP = (key, col) => {
+        ctx.strokeStyle = col; ctx.lineWidth = 1.15 * dpr; ctx.beginPath();
+        for (let x = calW; x < w; x += 2 * dpr) {
+          const y = yWig + 22 * dpr - sampleWiggers(tLeft + ((x - calW) / plotW) * spanSec)[key] * 0.36 * dpr;
+          if (x === calW) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      };
+      drawP('ao', paper ? '#9E2A2B' : '#E08E85');
+      drawP('lv', paper ? '#1F4E5F' : '#6CC2D6');
+      drawP('la', paper ? '#6D5475' : '#C2A3CC');
+    }
+
+    // Respiration
+    ctx.strokeStyle = paper ? '#3E6350' : '#7BC49A'; ctx.lineWidth = 1.4 * dpr;
+    ctx.beginPath();
+    for (let x = calW; x < w; x += 2 * dpr) {
+      const y = yResp + 12 * dpr - getRespAt(tLeft + ((x - calW) / plotW) * spanSec).val * 24 * dpr;
+      if (x === calW) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    if (state.caliperOn && state.caliperA !== null && state.caliperB !== null) {
+      const xa = Math.min(state.caliperA, state.caliperB) * dpr, xb = Math.max(state.caliperA, state.caliperB) * dpr;
+      ctx.fillStyle = 'rgba(158,42,43,0.14)'; ctx.fillRect(xa, 0, xb - xa, h);
+      ctx.strokeStyle = '#9E2A2B'; ctx.lineWidth = 1.2 * dpr;
+      ctx.beginPath(); ctx.moveTo(xa, 0); ctx.lineTo(xa, h); ctx.moveTo(xb, 0); ctx.lineTo(xb, h); ctx.stroke();
+      const dtMs = ((xb - xa) / plotW) * spanSec * 1000;
+      document.getElementById('caliperReadout').textContent = `Δt ${Math.round(dtMs)} ms (${dtMs > 40 ? Math.round(60000 / dtMs) : 0} bpm)`;
+    }
+  }
+
+  function renderFFT() {
+    const fc = document.getElementById('fftCanvas');
+    const { w, h, dpr } = resizeCanvas(fc);
+    const ctx = fc.getContext('2d');
+    const paper = state.paperMode === 'paper';
+    ctx.fillStyle = paper ? '#FFFDF9' : '#121816'; ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = paper ? '#E2E6E2' : '#253830'; ctx.fillStyle = paper ? '#545C58' : '#9EB0A7';
+    ctx.font = `${9 * dpr}px "IBM Plex Mono", monospace`;
+    [20, 50, 100, 200, 500, 1000, 2000].forEach(f => {
+      const x = (Math.log10(f / 20) / 2) * w;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      ctx.fillText(f + 'Hz', x + 2 * dpr, h - 4 * dpr);
+    });
+
+    if (analyser && state.playing) {
+      const fd = new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(fd);
+      const nyq = ac.sampleRate / 2;
+      ctx.strokeStyle = paper ? '#1F4E5F' : '#6CC2D6'; ctx.lineWidth = 1.4 * dpr;
+      ctx.beginPath();
+      for (let x = 0; x < w; x += 2 * dpr) {
+        const f = 20 * Math.pow(100, x / w);
+        const y = h - 14 * dpr - (fd[Math.min(fd.length - 1, Math.floor((f / nyq) * fd.length))] / 255) * (h - 24 * dpr);
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      const sc = document.getElementById('spectroCanvas');
+      const { w: sw, h: sh } = resizeCanvas(sc);
+      const sctx = sc.getContext('2d');
+      sctx.putImageData(sctx.getImageData(2, 0, sw - 2, sh), 0, 0);
+      for (let y = 0; y < sh; y += 2) {
+        const f = 20 * Math.pow(100, 1 - y / sh);
+        const v = fd[Math.min(fd.length - 1, Math.floor((f / nyq) * fd.length))] / 255;
+        sctx.fillStyle = paper ? `rgb(${Math.floor(250 - v * 219)},${Math.floor(248 - v * 170)},${Math.floor(244 - v * 149)})` : `rgb(${Math.floor(18 + v * 122)},${Math.floor(24 + v * 170)},${Math.floor(22 + v * 160)})`;
+        sctx.fillRect(sw - 2, y, 2, 2);
+      }
+    }
+  }
+
+  /* ==================== 9. ANIMATION LOOP ==================== */
+  function animate(nowMs) {
+    requestAnimationFrame(animate);
+    syncClock();
+
+    let vbMoved = false;
+    for (let i = 0; i < 4; i++) {
+      const diff = state.tgtVB[i] - state.curVB[i];
+      if (Math.abs(diff) > 0.2) { state.curVB[i] += diff * 0.16; vbMoved = true; }
+    }
+    if (vbMoved) document.getElementById('thoraxSvg').setAttribute('viewBox', state.curVB.map(v => v.toFixed(1)).join(' '));
+
+    // Continuous respiratory-linked acoustic update (for Rivero-Carvallo & S2 split)
+    const r = getRespAt(state.simTime);
+    if (state.playing) pushAcousticFieldToAudio();
+
+    const sc = state.playing && !state.breathHold ? (1 + r.val * 0.016) : 1;
+    document.getElementById('antBreathLayer').setAttribute('transform', `translate(200,220) scale(${sc.toFixed(4)}) translate(-200,-220)`);
+    document.getElementById('postBreathLayer').setAttribute('transform', `translate(200,220) scale(${sc.toFixed(4)}) translate(-200,-220)`);
+
+    let apexOp = 0, carOp = 0;
+    if (state.playing) {
+      for (let i = state.beats.length - 1; i >= 0; i--) {
+        const ev = state.beats[i];
+        const da = state.simTime - ev.s1Time, dc = state.simTime - (ev.s1Time + 0.06);
+        if (da >= 0 && da < 0.22) apexOp = Math.max(apexOp, 0.58 * Math.sin(Math.PI * (da / 0.22)));
+        if (dc >= 0 && dc < 0.26) carOp = Math.max(carOp, 0.55 * Math.sin(Math.PI * (dc / 0.26)));
+      }
+    }
+    document.getElementById('apexPulse').setAttribute('opacity', apexOp.toFixed(2));
+    document.getElementById('carPulseR').setAttribute('opacity', carOp.toFixed(2));
+    document.getElementById('carPulseL').setAttribute('opacity', carOp.toFixed(2));
+    document.getElementById('respBadge').textContent = state.breathHold ? '息止め' : (state.playing ? (r.inspiring ? '吸気' : '呼気') : '待機');
+
+    if (state.recordTab === 'sync') renderSync(); else renderFFT();
+  }
+
+  /* ==================== 10. UI BINDINGS ==================== */
+  const quizHidden = () => state.quizOpen && !state.quizRevealed;
+
+  function renderNotes() {
+    const hide = quizHidden(), msg = '演習中: 解説は判定後に表示します。';
+    document.getElementById('heartNote').textContent = hide ? msg : HEART_DEFS.find(d => d.id === state.heart).note;
+    document.getElementById('lungNote').textContent = hide ? msg : LUNG_DEFS.find(d => d.id === state.lung).note;
+  }
+
+  function renderChoices() {
+    renderNotes();
+    const hg = document.getElementById('heartGrid'); hg.innerHTML = '';
+    HEART_DEFS.forEach(d => {
+      const b = document.createElement('button'); b.className = 'ch-btn' + (!quizHidden() && state.heart === d.id ? ' active' : ''); b.textContent = d.label; b.disabled = quizHidden();
+      b.addEventListener('click', () => { state.heart = d.id; renderChoices(); renderAcousticContours(); pushAcousticFieldToAudio(); });
+      hg.appendChild(b);
+    });
+    const lg = document.getElementById('lungGrid'); lg.innerHTML = '';
+    LUNG_DEFS.forEach(d => {
+      const b = document.createElement('button'); b.className = 'ch-btn' + (!quizHidden() && state.lung === d.id ? ' active-lung' : ''); b.textContent = d.label; b.disabled = quizHidden();
+      b.addEventListener('click', () => { state.lung = d.id; renderChoices(); renderAcousticContours(); pushAcousticFieldToAudio(); });
+      lg.appendChild(b);
+    });
+  }
+
+  function startCustomLoop(target) {
+    if (!ac || !state.playing) return;
+    if (target === 'heart' && state.customHeartBuf) {
+      if (state.customHeartSrc) { try { state.customHeartSrc.stop(); } catch (_) {} }
+      const s = ac.createBufferSource(); s.buffer = state.customHeartBuf; s.loop = true; s.connect(busFileH); s.start(); state.customHeartSrc = s;
+    }
+    if (target === 'lung' && state.customLungBuf) {
+      if (state.customLungSrc) { try { state.customLungSrc.stop(); } catch (_) {} }
+      const s = ac.createBufferSource(); s.buffer = state.customLungBuf; s.loop = true; s.connect(busFileL); s.start(); state.customLungSrc = s;
+    }
+  }
+
+  async function togglePlay() {
+    initAudio();
+    if (ac.state === 'suspended') await ac.resume();
+    const btn = document.getElementById('playBtn');
+    if (!state.playing) {
+      state.playing = true; startCustomLoop('heart'); startCustomLoop('lung');
+      anchorClock();
+      state.beats = state.beats.filter(b => b.tStart <= state.simTime);
+      const last = state.beats[state.beats.length - 1];
+      state.nextBeatSim = Math.max(state.simTime + 0.05, last ? last.tStart + last.rr : 0); alignBreath();
+      schedTimer = setInterval(runScheduler, 25);
+      btn.classList.add('playing'); btn.textContent = '停止';
+    } else {
+      syncClock(); state.playing = false; clearInterval(schedTimer);
+      [busTrac, busBv, busVes].forEach(b => { b._env.gain.cancelScheduledValues(ac.currentTime); b._env.gain.setTargetAtTime(0, ac.currentTime, 0.03); });
+      if (state.customHeartSrc) { try { state.customHeartSrc.stop(); } catch (_) {} state.customHeartSrc = null; }
+      if (state.customLungSrc) { try { state.customLungSrc.stop(); } catch (_) {} state.customLungSrc = null; }
+      btn.classList.remove('playing'); btn.textContent = '再生';
+    }
+  }
+
+  function loadQuizCase() {
+    const c = QUIZ_CASES[Math.floor(Math.random() * QUIZ_CASES.length)];
+    state.quizCase = c; state.quizRevealed = false; document.getElementById('blindCover').classList.toggle('open', state.quizNoEcg); state.heart = c.heart; state.lung = c.lung;
+    document.getElementById('quizHintText').textContent = `症例ヒント: ${c.hint}`;
+    document.getElementById('quizResultBox').classList.remove('open');
+    renderChoices(); renderAcousticContours(); pushAcousticFieldToAudio();
+  }
+
+  function setView(view) {
+    const ant = view === 'anterior'; state.view = view;
+    document.getElementById('anteriorGroup').style.display = ant ? 'inline' : 'none';
+    document.getElementById('posteriorGroup').style.display = ant ? 'none' : 'inline';
+    document.getElementById('sideLabelLeft').textContent = ant ? 'R（患者右）' : 'L（患者左）';
+    document.getElementById('sideLabelRight').textContent = ant ? 'L（患者左）' : 'R（患者右）';
+    document.getElementById('viewAntBtn').classList.toggle('active', ant);
+    document.getElementById('viewPostBtn').classList.toggle('active', !ant);
+  }
+
+  function bindEvents() {
+    document.getElementById('playBtn').addEventListener('click', togglePlay);
+    document.getElementById('speedBtn').addEventListener('click', (e) => {
+      syncClock(); state.speed = state.speed === 1.0 ? 0.5 : 1.0; anchorClock();
+      e.target.textContent = `${state.speed.toFixed(1)}×`; e.target.classList.toggle('active', state.speed === 0.5);
+    });
+    document.getElementById('breathHoldBtn').addEventListener('click', (e) => {
+      initAudio(); const now = ac.currentTime; state.breathHold = !state.breathHold;
+      if (state.breathHold) {
+        const r = getRespAt(state.simTime); state.holdRespVal = r.val; state.holdInsp = r.inspiring;
+        busBreathHold.gain.cancelScheduledValues(now); busBreathHold.gain.setTargetAtTime(0.0001, now, 0.055);
+      } else {
+        busBreathHold.gain.cancelScheduledValues(now); busBreathHold.gain.setTargetAtTime(1.0, now, 0.06);
+        alignBreath();
+      }
+      e.target.classList.toggle('active', state.breathHold); pushAcousticFieldToAudio();
+    });
+    document.getElementById('test60Btn').addEventListener('click', async () => {
+      initAudio(); if (ac.state === 'suspended') await ac.resume();
+      const now = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = 60; g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(0.28, now + 0.1);
+      g.gain.setValueAtTime(0.28, now + 1.3); g.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
+      o.connect(g); g.connect(masterG); o.start(now); o.stop(now + 1.65);
+      toast('60 Hz低域確認音を再生中。S3/S4・MSランブルの聴取にはイヤホンを推奨します。');
+    });
+
+    document.getElementById('viewAntBtn').addEventListener('click', () => { setView('anterior'); renderHotspots(); renderAcousticContours(); moveScope(254, 266); });
+    document.getElementById('viewPostBtn').addEventListener('click', () => { setView('posterior'); renderHotspots(); renderAcousticContours(); moveScope(152, 280); });
+
+    // Posture / Zoom / Xray / Contour / Grid / Labels
+    document.querySelectorAll('.pos-btn').forEach(btn => btn.addEventListener('click', () => {
+      state.posture = btn.dataset.posture;
+      document.querySelectorAll('.pos-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+      document.getElementById('torsoStage').className = `torso-stage posture-${state.posture}`;
+      document.getElementById('postureTag').textContent = btn.textContent;
+      pushAcousticFieldToAudio();
+    }));
+    document.querySelectorAll('.zoom-btn').forEach(btn => btn.addEventListener('click', () => {
+      state.zoom = btn.dataset.zoom; state.tgtVB = [...ZOOM_BOXES[state.zoom]];
+      document.querySelectorAll('.zoom-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+    }));
+    document.getElementById('xraySlider').addEventListener('input', (e) => {
+      state.xray = Number(e.target.value); document.getElementById('xrayVal').textContent = state.xray + '%';
+      document.getElementById('antXray').style.opacity = state.xray / 100; document.getElementById('postXray').style.opacity = state.xray / 100;
+    });
+    document.getElementById('contourToggleBtn').addEventListener('click', (e) => {
+      state.showContour = !state.showContour; e.target.classList.toggle('active', state.showContour); renderAcousticContours();
+    });
+    document.getElementById('gridToggleBtn').addEventListener('click', (e) => {
+      state.showGrid = !state.showGrid; e.target.classList.toggle('active', state.showGrid);
+      document.getElementById('antGrid').style.display = state.showGrid ? 'inline' : 'none';
+      document.getElementById('postGrid').style.display = state.showGrid ? 'inline' : 'none';
+    });
+    document.getElementById('labelToggleBtn').addEventListener('click', (e) => {
+      state.showLabels = !state.showLabels; e.target.classList.toggle('active', state.showLabels);
+      renderHotspots(); pushAcousticFieldToAudio();
+    });
+
+    // Strict SVG CTM Pointer Coordinate Conversion (0.1px accuracy across any zoom/resize)
+    const svg = document.getElementById('thoraxSvg'); let dragging = false;
+    const toSvg = (cx, cy) => { const pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+    svg.addEventListener('pointerdown', (e) => { dragging = true; svg.setPointerCapture(e.pointerId); const p = toSvg(e.clientX, e.clientY); moveScope(p.x, p.y); });
+    svg.addEventListener('pointermove', (e) => { if (!dragging) return; const p = toSvg(e.clientX, e.clientY); moveScope(p.x, p.y); });
+    svg.addEventListener('pointerup', () => dragging = false);
+    svg.addEventListener('pointercancel', () => dragging = false);
+    // 一部のスマホブラウザはSVGのtouch-actionを無視してスクロールするため、明示的に止める
+    ['touchstart', 'touchmove'].forEach(n => svg.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+
+    // Quiz Mode
+    document.getElementById('qHeartSel').innerHTML = HEART_DEFS.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+    document.getElementById('qLungSel').innerHTML = LUNG_DEFS.map(d => `<option value="${d.id}">${d.label}</option>`).join('');
+    document.getElementById('quizToggleBtn').addEventListener('click', (e) => {
+      state.quizOpen = !state.quizOpen; e.target.classList.toggle('active', state.quizOpen);
+      document.getElementById('quizBar').classList.toggle('open', state.quizOpen);
+      document.getElementById('blindCover').classList.toggle('open', state.quizOpen && state.quizNoEcg);
+      renderAcousticContours(); if (state.quizOpen) loadQuizCase(); else { renderChoices(); pushAcousticFieldToAudio(); }
+    });
+    document.getElementById('qDiffEcgBtn').addEventListener('click', () => { state.quizNoEcg = false; document.getElementById('qDiffEcgBtn').classList.add('active'); document.getElementById('qDiffNoEcgBtn').classList.remove('active'); document.getElementById('blindCover').classList.remove('open'); });
+    document.getElementById('qDiffNoEcgBtn').addEventListener('click', () => { state.quizNoEcg = true; document.getElementById('qDiffNoEcgBtn').classList.add('active'); document.getElementById('qDiffEcgBtn').classList.remove('active'); if (state.quizOpen) document.getElementById('blindCover').classList.add('open'); });
+    document.getElementById('quizNextBtn').addEventListener('click', loadQuizCase);
+    document.getElementById('quizCheckBtn').addEventListener('click', () => {
+      const c = state.quizCase, ok = document.getElementById('qHeartSel').value === c.heart && document.getElementById('qLungSel').value === c.lung && document.getElementById('qPhaseSel').value === c.phase;
+      const box = document.getElementById('quizResultBox'); box.classList.add('open');
+      box.innerHTML = `<strong style="color:${ok ? 'var(--resp)' : 'var(--alert)'};">${ok ? '全項目正解' : '解答確認'}</strong> — 心音:${HEART_DEFS.find(x => x.id === c.heart).name} / 肺音:${LUNG_DEFS.find(x => x.id === c.lung).label}<br>${c.exp}`;
+      document.getElementById('blindCover').classList.remove('open');
+      state.quizRevealed = true; renderChoices(); pushAcousticFieldToAudio();
+    });
+
+    // Recording controls
+    document.getElementById('tabSyncBtn').addEventListener('click', () => { state.recordTab = 'sync'; document.getElementById('recBay').classList.remove('fft-mode'); document.getElementById('tabSyncBtn').classList.add('active'); document.getElementById('tabFftBtn').classList.remove('active'); });
+    document.getElementById('tabFftBtn').addEventListener('click', () => { state.recordTab = 'fft'; document.getElementById('recBay').classList.add('fft-mode'); document.getElementById('tabFftBtn').classList.add('active'); document.getElementById('tabSyncBtn').classList.remove('active'); });
+    document.getElementById('modePaperBtn').addEventListener('click', () => { state.paperMode = 'paper'; document.getElementById('canvasStage').classList.remove('monitor'); document.getElementById('modePaperBtn').classList.add('active'); document.getElementById('modeMonitorBtn').classList.remove('active'); });
+    document.getElementById('modeMonitorBtn').addEventListener('click', () => { state.paperMode = 'monitor'; document.getElementById('canvasStage').classList.add('monitor'); document.getElementById('modeMonitorBtn').classList.add('active'); document.getElementById('modePaperBtn').classList.remove('active'); });
+    document.getElementById('sweep25Btn').addEventListener('click', () => { state.sweepMm = 25; document.getElementById('sweep25Btn').classList.add('active'); document.getElementById('sweep50Btn').classList.remove('active'); });
+    document.getElementById('sweep50Btn').addEventListener('click', () => { state.sweepMm = 50; document.getElementById('sweep50Btn').classList.add('active'); document.getElementById('sweep25Btn').classList.remove('active'); });
+    document.querySelectorAll('.lead-btn').forEach(btn => btn.addEventListener('click', () => { state.lead = btn.dataset.lead; document.querySelectorAll('.lead-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active'); document.getElementById('leadBadge').textContent = `${state.lead}誘導`; }));
+    document.getElementById('wiggersBtn').addEventListener('click', (e) => { state.showWiggers = !state.showWiggers; e.target.classList.toggle('active', state.showWiggers); });
+    document.getElementById('caliperBtn').addEventListener('click', (e) => { state.caliperOn = !state.caliperOn; e.target.classList.toggle('active', state.caliperOn); document.getElementById('caliperReadout').classList.toggle('hidden', !state.caliperOn); if (!state.caliperOn) { state.caliperA = null; state.caliperB = null; } });
+    document.getElementById('freezeBtn').addEventListener('click', (e) => { state.frozen = !state.frozen; state.frozenTime = state.simTime; e.target.classList.toggle('active', state.frozen); });
+
+    const sc = document.getElementById('syncCanvas'); let calDrag = false;
+    sc.addEventListener('pointerdown', (e) => { if (!state.caliperOn) return; calDrag = true; const r = sc.getBoundingClientRect(); state.caliperA = e.clientX - r.left; state.caliperB = state.caliperA; });
+    sc.addEventListener('pointermove', (e) => { if (!calDrag || !state.caliperOn) return; state.caliperB = e.clientX - sc.getBoundingClientRect().left; });
+    sc.addEventListener('pointerup', () => calDrag = false);
+
+    document.querySelectorAll('.phase-btn').forEach(btn => btn.addEventListener('click', () => {
+      state.activePhase = btn.dataset.phase; document.querySelectorAll('.phase-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+      document.getElementById('phaseDesc').textContent = PHASE_TEXTS[state.activePhase];
+    }));
+
+    // DSP Controls
+    document.querySelectorAll('.cp-btn').forEach(btn => btn.addEventListener('click', () => {
+      state.cpMode = btn.dataset.cp; document.querySelectorAll('.cp-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+      const sl = document.getElementById('cutoffSlider'), inner = document.getElementById('cpInner'), mark = document.getElementById('cpMark');
+      if (state.cpMode === 'bell') {
+        sl.disabled = false; sl.min = 100; sl.max = 320; sl.value = state.bellFc;
+        document.getElementById('cutoffLbl').textContent = 'LP遮断'; document.getElementById('cutoffVal').textContent = state.bellFc + ' Hz';
+        document.getElementById('dspBadge').textContent = `ベル型 LP ${state.bellFc}Hz`;
+        document.getElementById('dspNote').textContent = 'ベル型: 低域通過によりS3/S4・MS拡張期ランブルを鮮明化。AR・捻髪音はくぐもる。';
+        inner.setAttribute('fill', 'url(#bellWell)'); mark.setAttribute('r', '5.8');
+      } else if (state.cpMode === 'diaphragm') {
+        sl.disabled = false; sl.min = 50; sl.max = 280; sl.value = state.diaFc;
+        document.getElementById('cutoffLbl').textContent = 'HP遮断'; document.getElementById('cutoffVal').textContent = state.diaFc + ' Hz';
+        document.getElementById('dspBadge').textContent = `膜型 HP ${state.diaFc}Hz`;
+        document.getElementById('dspNote').textContent = '膜型: S2・AR・MR・気管音・肺胞音・捻髪音・笛様音を明瞭化。';
+        inner.setAttribute('fill', 'url(#diaSurface)'); mark.setAttribute('r', '3.6');
+      } else {
+        sl.disabled = true; document.getElementById('cutoffLbl').textContent = '帯域'; document.getElementById('cutoffVal').textContent = 'FLAT';
+        document.getElementById('dspBadge').textContent = '広帯域 25-2kHz';
+        document.getElementById('dspNote').textContent = '広帯域: 25〜2,000 Hzをほぼフラットに通過。';
+        inner.setAttribute('fill', 'url(#diaSurface)'); mark.setAttribute('r', '8');
+      }
+      applyDSP(); pushAcousticFieldToAudio();
+    }));
+    document.getElementById('cutoffSlider').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      if (state.cpMode === 'bell') { state.bellFc = v; document.getElementById('dspBadge').textContent = `ベル型 LP ${v}Hz`; }
+      else if (state.cpMode === 'diaphragm') { state.diaFc = v; document.getElementById('dspBadge').textContent = `膜型 HP ${v}Hz`; }
+      document.getElementById('cutoffVal').textContent = v + ' Hz'; applyDSP();
+    });
+
+    // Rhythm / BPM / RR / Gains
+    document.getElementById('rhythmSinusBtn').addEventListener('click', () => { state.rhythm = 'sinus'; document.getElementById('rhythmSinusBtn').classList.add('active'); document.getElementById('rhythmAfBtn').classList.remove('active'); seedBeats(state.simTime); pushAcousticFieldToAudio(); });
+    document.getElementById('rhythmAfBtn').addEventListener('click', () => { state.rhythm = 'af'; document.getElementById('rhythmAfBtn').classList.add('active'); document.getElementById('rhythmSinusBtn').classList.remove('active'); seedBeats(state.simTime); pushAcousticFieldToAudio(); });
+    document.getElementById('bpmSlider').addEventListener('input', (e) => { state.bpm = Number(e.target.value); document.getElementById('bpmVal').textContent = state.bpm + ' bpm'; });
+    document.getElementById('rrSlider').addEventListener('input', (e) => { state.rr = Number(e.target.value); document.getElementById('rrVal').textContent = state.rr + ' /min'; document.getElementById('vRR').textContent = String(state.rr); });
+    document.getElementById('rrSlider').addEventListener('change', alignBreath);
+    document.getElementById('hGainSlider').addEventListener('input', (e) => { state.hGain = Number(e.target.value); document.getElementById('hGainVal').textContent = Math.round(state.hGain * 100) + '%'; pushAcousticFieldToAudio(); });
+    document.getElementById('lGainSlider').addEventListener('input', (e) => { state.lGain = Number(e.target.value); document.getElementById('lGainVal').textContent = Math.round(state.lGain * 100) + '%'; pushAcousticFieldToAudio(); });
+    document.getElementById('ambGainSlider').addEventListener('input', (e) => { state.ambGain = Number(e.target.value); document.getElementById('ambGainVal').textContent = Math.round(state.ambGain * 100) + '%'; pushAcousticFieldToAudio(); });
+
+    // Local audio loader
+    document.getElementById('audioFileInput').addEventListener('change', async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const target = document.getElementById('fileTargetSel').value;
+      try {
+        initAudio(); const buf = await ac.decodeAudioData(await f.arrayBuffer());
+        if (target === 'heart') state.customHeartBuf = buf; else state.customLungBuf = buf;
+        startCustomLoop(target); document.getElementById('audioFileStatus').textContent = `${target === 'heart' ? '心音' : '肺音'}: ${f.name}`;
+        toast(`${f.name} を読み込みました。`);
+      } catch (_) { toast('音声のデコードに失敗しました。WAV/OGG/MP3をお試しください。'); }
+    });
+    document.getElementById('audioFileClearBtn').addEventListener('click', () => {
+      state.customHeartBuf = null; state.customLungBuf = null;
+      if (state.customHeartSrc) { try { state.customHeartSrc.stop(); } catch (_) {} state.customHeartSrc = null; }
+      if (state.customLungSrc) { try { state.customLungSrc.stop(); } catch (_) {} state.customLungSrc = null; }
+      document.getElementById('audioFileInput').value = ''; document.getElementById('audioFileStatus').textContent = '合成音源を使用中';
+    });
+  }
+
+
+  /* ==================== 3D TORSO (音の計算は2D版と同じ座標を使用) ==================== */
+  function init3D() {
+    const T = window.THREE, stage = document.getElementById('torsoStage');
+    let gl;
+    const no3d = () => { document.getElementById('yawRow').style.display = 'none'; document.getElementById('dimBtn').style.display = 'none'; };
+    if (!T) { no3d(); toast('3Dの読み込みに失敗したため2Dで表示します（3Dはネット接続が必要です）。'); return; }
+    try { gl = new T.WebGLRenderer({ antialias: true, alpha: true }); } catch (_) { no3d(); toast('3D表示を利用できないため2Dで表示します。'); return; }
+    const cv = gl.domElement; cv.id = 'torso3d'; stage.appendChild(cv); stage.classList.add('is3d');
+    gl.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const scene = new T.Scene(), cam = new T.PerspectiveCamera(30, 1, 10, 6000), torso = new T.Group();
+    scene.add(torso, new T.HemisphereLight(0xffffff, 0x6b5648, 0.85));
+    const sun = new T.DirectionalLight(0xffffff, 0.45); sun.position.set(-300, 350, 500); cam.add(sun); scene.add(cam);
+
+    // 断面: [2D座標のy, 半幅, 前後の厚み]
+    const P = [[22,31,30],[82,32,31],[102,52,37],[120,104,52],[145,128,68],[190,128,74],[240,118,74],[300,104,64],[370,103,60],[440,108,64],[496,100,58]];
+    const at = (y, k) => { let i = 1; while (i < P.length - 1 && P[i][0] < y) i++; const a = P[i-1], b = P[i], u = clamp((y - a[0]) / (b[0] - a[0])); return a[k] + (b[k] - a[k]) * u; };
+    const N = 2.5;
+    const surf = (X, sy, side, off = 0, k = 1) => {
+      const w = at(sy, 1) * k, d = at(sy, 2) * k, x = Math.max(-w * 0.985, Math.min(w * 0.985, X));
+      return new T.Vector3(x, 260 - sy, side * (d * Math.pow(1 - Math.pow(Math.abs(x) / w, N), 1 / N) + off));
+    };
+    const pos2 = (view, x, y, off) => view === 'anterior' ? surf(x - 200, y, 1, off) : surf(200 - x, y, -1, off);
+    const normalAt = (view, x, y) => {
+      const dx = pos2(view, x + 3, y, 0).sub(pos2(view, x - 3, y, 0)), dy = pos2(view, x, y + 3, 0).sub(pos2(view, x, y - 3, 0));
+      const n = dy.cross(dx).normalize(); if (n.z * (view === 'anterior' ? 1 : -1) < 0) n.negate(); return n;
+    };
+
+    // 皮膚
+    const R = 90, S = 96, v = [], col = [], idx = [], base = new T.Color('#D9B8A1'), dark = new T.Color('#8A6552');
+    for (let j = 0; j <= R; j++) {
+      const sy = 22 + 474 * j / R;
+      for (let i = 0; i <= S; i++) {
+        const th = i / S * Math.PI * 2, s = Math.sin(th), c = Math.cos(th);
+        const X = at(sy, 1) * Math.sign(s) * Math.pow(Math.abs(s), 2 / N), Z = at(sy, 2) * Math.sign(c) * Math.pow(Math.abs(c), 2 / N);
+        v.push(X, 260 - sy, Z);
+        let m = 0;
+        if (Z > 0) m = 0.5 * g2(X, sy, 0, 128, 9, 5) + 0.3 * g2(X, sy, 0, 215, 3, 40) + 0.8 * g2(X, sy, -64, 238, 5) + 0.8 * g2(X, sy, 64, 238, 5) + 0.6 * g2(X, sy, 0, 392, 4) + 0.25 * g2(Math.abs(X), sy, 55, 258, 30, 4) + 0.3 * g2(Math.abs(X), sy, 55, 126, 34, 3);
+        else m = 0.35 * g2(X, sy, 0, 260, 3, 120) + 0.18 * g2(Math.abs(X), sy, 60, 204, 18, 30);
+        const k = base.clone().lerp(dark, clamp(m)); col.push(k.r, k.g, k.b);
+        if (i < S && j < R) { const a = j * (S + 1) + i, b = a + S + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(v, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    const skinMat = new T.MeshPhongMaterial({ vertexColors: true, shininess: 8, side: T.DoubleSide, transparent: true });
+    const skin = new T.Mesh(geo, skinMat); skin.renderOrder = 2; torso.add(skin);
+
+    // 内部構造
+    const inner = new T.Group(); torso.add(inner);
+    const mat = (c) => new T.MeshPhongMaterial({ color: c, shininess: 18 });
+    const tube = (pts, r, m, parent = inner) => { const o = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 48, r, 8), m); parent.add(o); return o; };
+    const blob = (c, x, sy, z, rx, ry, rz) => { const o = new T.Mesh(new T.SphereGeometry(1, 32, 24), mat(c)); o.position.set(x, 260 - sy, z); o.scale.set(rx, ry, rz); inner.add(o); return o; };
+    const bone = mat('#E6DDCB');
+    [140,166,196,224,252,276,300].forEach(y0 => [-1, 1].forEach(sd => {
+      const pts = [];
+      for (let i = 0; i <= 12; i++) { const a = 0.1 + (Math.PI - 0.18) * i / 12, sy = y0 + 24 * Math.sin(a); pts.push(surf(sd * at(sy, 1) * 0.87 * Math.pow(Math.sin(a), 0.8), sy, Math.cos(a) >= 0 ? 1 : -1, 0, 0.87)); }
+      tube(pts, 2.6, bone);
+    }));
+    tube([128,166,220,268,288].map(y => surf(0, y, 1, 0, 0.87)), 6, bone);
+    for (let y = 96; y <= 440; y += 16) blob('#DDD2BC', 0, y, -at(y, 2) * 0.82, 7, 6, 7);
+    [-1, 1].forEach(sd => {
+      tube([10,50,96].map(x => surf(sd * x, x > 90 ? 124 : 128 - x / 12, 1, -5)), 3.5, bone);
+      blob('#CBBFA6', sd * 62, 204, -58, 24, 44, 4);
+    });
+    const lungR = blob('#8FAE9F', -52, 232, 0, 40, 88, 44), lungL = blob('#8FAE9F', 56, 228, -8, 38, 86, 40);
+    const heart = blob('#8C3B32', 20, 232, 24, 36, 42, 28); heart.rotation.z = 0.6;
+    tube([surf(4, 212, 1, 0, 0.3), new T.Vector3(-6, 88, 30), new T.Vector3(8, 104, 8), new T.Vector3(14, 80, -30), new T.Vector3(10, -120, -34)], 8, mat('#9E2A2B'));
+    tube([new T.Vector3(-20, 110, 14), new T.Vector3(-18, 36, 20)], 7, mat('#4E6E81'));
+    tube([[0,180],[0,96]].map(p => new T.Vector3(p[0], p[1], 8)), 7, mat('#AFC3B9'));
+    [-40, 42].forEach(x => tube([new T.Vector3(0, 96, 8), new T.Vector3(x * 0.6, 68, 4), new T.Vector3(x, 46, 0)], 4.5, mat('#AFC3B9')));
+
+    // 部位マーカー
+    const sprite = (text, color, size) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      x.fillStyle = 'rgba(255,255,255,0.82)'; x.strokeStyle = color; x.lineWidth = 9; x.beginPath(); x.arc(64, 64, 56, 0, 7); x.fill(); x.stroke();
+      x.fillStyle = '#1B201E'; x.font = `700 ${text.length > 2 ? 36 : 54}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 64, 66);
+      const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false, transparent: true })); s.scale.set(size, size, 1); s.renderOrder = 4; return s;
+    };
+    const marks = [];
+    ['anterior', 'posterior'].forEach(view => Object.values(LANDMARKS[view]).forEach(l => {
+      const s = sprite(l.label, l.type === 'heart' ? '#9E2A2B' : '#3E6350', 13); s.position.copy(pos2(view, l.x, l.y, 4));
+      s.userData.n = normalAt(view, l.x, l.y); torso.add(s); marks.push(s);
+    }));
+    [['R', -148, '#1F4E5F'], ['L', 148, '#9E2A2B']].forEach(([t, x, c]) => { const s = sprite(t, c, 20); s.position.set(x, 135, 0); torso.add(s); });
+
+    // 聴診器: 周囲の映り込みを作り、金属らしい光沢を出す
+    const ec = document.createElement('canvas'); ec.width = 512; ec.height = 256;
+    const ex = ec.getContext('2d'), eg = ex.createLinearGradient(0, 0, 0, 256);
+    [[0,'#ffffff'],[0.35,'#b9c2c8'],[0.52,'#4a5054'],[0.7,'#8b7d72'],[1,'#2a2624']].forEach(s => eg.addColorStop(s[0], s[1]));
+    ex.fillStyle = eg; ex.fillRect(0, 0, 512, 256); ex.fillStyle = '#fff';
+    [[40,40,46,90],[230,30,90,34],[390,50,26,100]].forEach(r => ex.fillRect(...r));
+    const et = new T.CanvasTexture(ec); et.mapping = T.EquirectangularReflectionMapping;
+    const env = new T.PMREMGenerator(gl).fromEquirectangular(et).texture;
+    const pbr = (color, metalness, roughness) => new T.MeshStandardMaterial({ color, metalness, roughness, envMap: env, side: T.DoubleSide });
+    const steel = pbr('#e3e7ea', 1, 0.22), satin = pbr('#aeb5ba', 1, 0.42), rubber = pbr('#17191b', 0.1, 0.38), film = pbr('#d9dddc', 0.2, 0.3), well = pbr('#3b4043', 1, 0.35);
+    const steth = new T.Group(); torso.add(steth);
+    const part = (geom, m, x = 0, y = 0) => { const o = new T.Mesh(geom, m); o.position.set(x, y, 0); steth.add(o); return o; };
+    const lathe = (pts, m) => part(new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), 64), m);
+    const ring = (r, t, m, y) => { part(new T.TorusGeometry(r, t, 16, 64), m, 0, y).rotation.x = Math.PI / 2; };
+    // 本体（面取りした段付き形状）と皮膚側のリム
+    lathe([[0,1],[14,1],[15.6,2],[16,3.6]], steel);
+    lathe([[16,3.6],[15.8,5.4],[14.6,6.4]], satin);
+    lathe([[14.6,6.4],[12.6,7],[11.8,8.6],[11.4,9.2]], steel);
+    ring(14.9, 1.5, rubber, 1.4);
+    // 上面: 膜型
+    const diaFace = new T.Group(), bellFace = new T.Group(); steth.add(diaFace, bellFace);
+    const move = (g, o) => { g.add(o); return o; };
+    move(diaFace, lathe([[11.4,9.2],[9,9.7],[0,10]], film));
+    move(diaFace, part(new T.TorusGeometry(11.2, 1.1, 16, 64), rubber, 0, 9.2)).rotation.x = Math.PI / 2;
+    move(diaFace, part(new T.TorusGeometry(6, 0.25, 8, 64), satin, 0, 9.9)).rotation.x = Math.PI / 2;
+    // 上面: ベル型
+    move(bellFace, lathe([[11.4,9.2],[10.4,9.8],[9,9.4],[6,7.6],[2,6.6],[0,6.5]], well));
+    move(bellFace, part(new T.TorusGeometry(10.4, 1.2, 16, 64), rubber, 0, 9.6)).rotation.x = Math.PI / 2;
+    // ステムとチューブ接続部 (+x方向)
+    const rod = (r1, r2, len, m, x) => { part(new T.CylinderGeometry(r1, r2, len, 32), m, x, 4.6).rotation.z = -Math.PI / 2; };
+    rod(2.6, 3.4, 8, steel, 19); rod(4, 4, 2, satin, 23.5); rod(4.2, 3, 6, steel, 27.5); rod(4.6, 4.3, 9, rubber, 34.5);
+    // 接触影
+    const sc = document.createElement('canvas'); sc.width = sc.height = 128;
+    const sx = sc.getContext('2d'), sg = sx.createRadialGradient(64, 64, 28, 64, 64, 62);
+    sg.addColorStop(0, 'rgba(40,20,10,0.45)'); sg.addColorStop(1, 'rgba(40,20,10,0)'); sx.fillStyle = sg; sx.fillRect(0, 0, 128, 128);
+    part(new T.PlaneGeometry(48, 48), new T.MeshBasicMaterial({ map: new T.CanvasTexture(sc), transparent: true, depthWrite: false }), 0, 0.3).rotation.x = -Math.PI / 2;
+    steth.children.forEach(o => o.renderOrder = 3); diaFace.children.concat(bellFace.children).forEach(o => o.renderOrder = 3);
+    let cord = null, sig = '', key = '';
+    const lines = new T.Group(); torso.add(lines);
+    const addLine = (pts, c) => lines.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: c })));
+    function syncOverlay() {
+      const layer = document.getElementById('contourLayer'), s = state.view + state.showGrid + layer.innerHTML;
+      if (s === sig) return; sig = s;
+      lines.children.forEach(l => { l.geometry.dispose(); l.material.dispose(); }); lines.clear();
+      layer.querySelectorAll('ellipse').forEach(e => {
+        const [cx, cy, rx, ry] = ['cx','cy','rx','ry'].map(a => +e.getAttribute(a));
+        [1, 0.66].forEach(k => addLine(Array.from({ length: 49 }, (_, i) => pos2(state.view, cx + k * rx * Math.cos(i / 48 * 6.2832), cy + k * ry * Math.sin(i / 48 * 6.2832), 2)), e.getAttribute('fill')));
+      });
+      if (state.showGrid) document.querySelectorAll(state.view === 'anterior' ? '#antGrid line' : '#postGrid line').forEach(e => {
+        const [a, b, c, d] = ['x1','y1','x2','y2'].map(n => +e.getAttribute(n));
+        addLine(Array.from({ length: 41 }, (_, i) => pos2(state.view, a + (c - a) * i / 40, b + (d - b) * i / 40, 1.5)), e.getAttribute('stroke') || '#4A4F4C');
+      });
+    }
+    function syncSteth() {
+      const k = [state.view, state.scopeX, state.scopeY, state.cpMode].join();
+      if (k === key) return; key = k;
+      const n = normalAt(state.view, state.scopeX, state.scopeY), p = pos2(state.view, state.scopeX, state.scopeY, 1);
+      // チューブは体表に沿って右下へ出す
+      const t = new T.Vector3(0.75, -0.66, 0); t.addScaledVector(n, -t.dot(n)).normalize();
+      steth.position.copy(p); steth.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(t, n, t.clone().cross(n)));
+      diaFace.visible = state.cpMode !== 'bell'; bellFace.visible = !diaFace.visible;
+      if (cord) { torso.remove(cord); cord.geometry.dispose(); }
+      const side = state.view === 'anterior' ? 1 : -1;
+      const a = p.clone().addScaledVector(n, 4.6).addScaledVector(t, 37), b = a.clone().addScaledVector(t, 14);
+      const c = b.clone().addScaledVector(t, 28).addScaledVector(n, 24);
+      const d = new T.Vector3(c.x + 30, c.y - 110, side * 125), e = new T.Vector3(c.x + 55, -330, side * 120);
+      cord = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([a, b, c, d, e], false, 'centripetal'), 72, 3.7, 10), rubber);
+      cord.renderOrder = 3; torso.add(cord);
+    }
+
+    // 診断表示（原因の特定用）
+    const info = document.createElement('div');
+    info.style.cssText = 'position:absolute;left:6px;right:6px;bottom:6px;padding:3px 6px;background:rgba(255,255,255,.92);font-size:11px;color:#1B201E;pointer-events:none;z-index:5';
+    stage.appendChild(info);
+    let frames = 0, touches = 0, lastHit = '-', error = '';
+    const report = () => { info.textContent = `診断: 描画${frames} / 接触${touches} / 判定${lastHit}${error ? ' / エラー: ' + error : ''}`; };
+    window.addEventListener('error', (e) => { error = `${e.message} (${e.lineno}行)`; report(); });
+    ['pointerdown', 'touchstart'].forEach(n => stage.addEventListener(n, () => { touches++; report(); }, true));
+
+    // カメラと操作
+    let yaw = 0, yawT = 0, ty = 0, dist = 1100, drag = null;
+    const slider = document.getElementById('yawSlider');
+    const turn = (rad) => { yawT = rad; slider.value = Math.round(Math.atan2(Math.sin(rad), Math.cos(rad)) * 180 / Math.PI); };
+    slider.addEventListener('input', () => { yawT = yaw = slider.value * Math.PI / 180; });
+    document.getElementById('viewAntBtn').addEventListener('click', () => turn(0));
+    document.getElementById('viewPostBtn').addEventListener('click', () => turn(Math.PI));
+    const ray = new T.Raycaster();
+    const hit = (e) => {
+      const r = cv.getBoundingClientRect();
+      ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam);
+      const h = ray.intersectObject(skin)[0]; return h ? torso.worldToLocal(h.point.clone()) : null;
+    };
+    const place = (p, snap) => {
+      const view = p.z >= 0 ? 'anterior' : 'posterior';
+      let x = view === 'anterior' ? 200 + p.x : 200 - p.x, y = 260 - p.y;
+      const near = snap && Object.values(LANDMARKS[view]).find(l => Math.hypot(l.x - x, l.y - y) < 7);
+      if (near) { x = near.x; y = near.y; }
+      if (view !== state.view) { setView(view); state.scopeX = x; state.scopeY = y; renderHotspots(); renderAcousticContours(); }
+      moveScope(x, y);
+    };
+    // 指の移動は1フレームに1回だけ反映して、遅れがたまらないようにする
+    let pending = null;
+    const flush = () => { if (!pending) return; const p = hit(pending); pending = null; if (p) place(p, false); };
+    const nearSteth = (e) => {
+      const r = cv.getBoundingClientRect(), q = torso.localToWorld(steth.position.clone()).project(cam);
+      return Math.hypot((q.x + 1) / 2 * r.width + r.left - e.clientX, (1 - q.y) / 2 * r.height + r.top - e.clientY) < 36;
+    };
+    cv.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const p = hit(e); lastHit = p ? '体' : '体の外'; report(); drag = { id: e.pointerId, scope: !!p || nearSteth(e), x: e.clientX };
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      if (p) place(p, true);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (drag.scope) pending = { clientX: e.clientX, clientY: e.clientY };
+      else { turn(yaw - (e.clientX - drag.x) * 0.012); yaw = yawT; drag.x = e.clientX; }
+    });
+    ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, (e) => { if (drag && e.pointerId === drag.id) { flush(); drag = null; } }));
+    // 画面スクロールにドラッグを奪われないようにする
+    ['touchstart', 'touchmove'].forEach(n => cv.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+
+    document.getElementById('dimBtn').addEventListener('click', (e) => {
+      const on = stage.classList.toggle('is3d'); e.target.textContent = on ? '2D表示' : '3D表示';
+      document.getElementById('yawRow').style.display = on ? '' : 'none';
+    });
+
+    (function frame() {
+      requestAnimationFrame(frame);
+      if (++frames % 30 === 1) report();
+      if (!stage.classList.contains('is3d')) return;
+      const w = cv.parentNode.clientWidth, h = cv.clientHeight;
+      if (cv.width !== Math.floor(w * gl.getPixelRatio()) || cv.height !== Math.floor(h * gl.getPixelRatio())) { gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+      const [, by, bw, bh] = ZOOM_BOXES[state.zoom];
+      const want = Math.max(bh, (state.zoom === 'full' ? 320 : bw) / cam.aspect) / (2 * Math.tan(Math.PI / 12)) + 60;
+      dist += (want - dist) * 0.14; ty += (260 - (by + bh / 2) - ty) * 0.14;
+      yaw += Math.atan2(Math.sin(yawT - yaw), Math.cos(yawT - yaw)) * 0.14;
+      cam.position.set(Math.sin(yaw) * dist, ty, Math.cos(yaw) * dist); cam.lookAt(0, ty, 0);
+      torso.rotation.set(state.posture === 'leaning_forward' ? 0.24 : 0, 0, state.posture === 'left_lateral' ? -0.14 : 0);
+      const br = state.playing ? getRespAt(state.simTime).val : 0;
+      torso.scale.set(1 + br * 0.008, 1, 1 + br * 0.035); lungR.scale.set(40 + br * 3, 88 + br * 5, 44); lungL.scale.set(38 + br * 3, 86 + br * 5, 40);
+      const beat = +document.getElementById('apexPulse').getAttribute('opacity') || 0;
+      heart.scale.set(36, 42, 28).multiplyScalar(1 - beat * 0.14);
+      const x = state.xray / 100; skinMat.opacity = 1 - x * 0.85; skinMat.depthWrite = x < 0.05; inner.visible = x >= 0.05;
+      const eye = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      marks.forEach(m => m.visible = state.showLabels && m.userData.n.clone().applyQuaternion(torso.quaternion).dot(eye) > 0.3);
+      flush(); syncOverlay(); syncSteth(); gl.render(scene, cam);
+    })();
+  }
+
+  /* ==================== INIT ==================== */
+  renderHotspots();
+  renderAcousticContours();
+  renderChoices();
+  moveScope(254, 266);
+  seedBeats(0);
+  bindEvents();
+  requestAnimationFrame(animate);
+  init3D();
+})();
+</script>
+</body>
+</html>
