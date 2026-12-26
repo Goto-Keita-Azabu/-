@@ -1049,6 +1049,24 @@
     }
   };
 
+  /* 肋骨: 3D表示と音の減衰で同じ形を使う */
+  const RIB_LEVELS = [140, 166, 196, 224, 252, 276, 300];
+  function ribDistance(x, y) {
+    const W = [[120,104],[145,128],[190,128],[240,118],[300,104],[370,103]];
+    let i = 1; while (i < W.length - 1 && W[i][0] < y) i++;
+    const [y1, w1] = W[i-1], [y2, w2] = W[i], w = w1 + (w2 - w1) * Math.max(0, Math.min(1, (y - y1) / (y2 - y1)));
+    const off = 24 * Math.pow(Math.min(1, Math.abs(x - 200) / (0.87 * w)), 1.25);
+    return RIB_LEVELS.map(r => y - r - off).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a);
+  }
+  // 肋骨の真上は約-4.4dB。胸骨部(中央)は別の減衰で扱う
+  const ribGain = (x, y) => Math.abs(x - 200) < 14 ? 1 : 1 - 0.4 * Math.max(0, Math.min(1, (9 - Math.abs(ribDistance(x, y))) / 6));
+  // 聴診部位は肋間に置く（頸部と肩甲骨中央は除く）
+  Object.values(LANDMARKS).forEach(group => Object.values(group).forEach(l => {
+    if (l.y < 140 || l.id.startsWith('scap')) return;
+    const dir = ribDistance(l.x, l.y) >= 0 ? 1 : -1;
+    for (let i = 0; i < 14 && Math.abs(ribDistance(l.x, l.y)) < 9; i++) l.y += dir;
+  }));
+
   const QUICK_JUMPS = {
     anterior: [
       ['A', 'A 右2肋間'], ['P', 'P 左2肋間'], ['E', 'E 左3肋間'], ['T', 'T 左4肋間'],
@@ -1247,6 +1265,12 @@
 
     if (bodyMask < 0.35) factors.push('体表外/腹部減衰');
 
+    // 肋骨上の減衰（肩甲骨などの減衰とは重ねず、強い方を使う）
+    const rib = Math.min(boneAtten, ribGain(x, y)) / boneAtten;
+    if (rib < 0.85 && bodyMask >= 0.35) factors.push('肋骨上の減衰');
+    [m1, t1, a2, p2, s3, s4, murMain, murRad, tracheal, bronchovesicular, vesicular, adventitious] =
+      [m1, t1, a2, p2, s3, s4, murMain, murRad, tracheal, bronchovesicular, vesicular, adventitious].map(g => g * rib);
+
     return {
       m1, t1, a2, p2, s3, s4, murMain, murRad,
       tracheal, bronchovesicular, vesicular, adventitious,
@@ -1276,8 +1300,8 @@
     showContour: true,
     showGrid: false,
     showLabels: true,
-    scopeX: 254,
-    scopeY: 266,
+    scopeX: LANDMARKS.anterior.M.x,
+    scopeY: LANDMARKS.anterior.M.y,
     cpMode: 'diaphragm',
     bellFc: 185,
     diaFc: 115,
@@ -2171,8 +2195,8 @@
       toast('60 Hz低域確認音を再生中。S3/S4・MSランブルの聴取にはイヤホンを推奨します。');
     });
 
-    document.getElementById('viewAntBtn').addEventListener('click', () => { setView('anterior'); renderHotspots(); renderAcousticContours(); moveScope(254, 266); });
-    document.getElementById('viewPostBtn').addEventListener('click', () => { setView('posterior'); renderHotspots(); renderAcousticContours(); moveScope(152, 280); });
+    document.getElementById('viewAntBtn').addEventListener('click', () => { setView('anterior'); renderHotspots(); renderAcousticContours(); moveScope(LANDMARKS.anterior.M.x, LANDMARKS.anterior.M.y); });
+    document.getElementById('viewPostBtn').addEventListener('click', () => { setView('posterior'); renderHotspots(); renderAcousticContours(); moveScope(LANDMARKS.posterior.base_l.x, LANDMARKS.posterior.base_l.y); });
 
     // Posture / Zoom / Xray / Contour / Grid / Labels
     document.querySelectorAll('.pos-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -2370,7 +2394,7 @@
     const tube = (pts, r, m, parent = inner) => { const o = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 48, r, 8), m); parent.add(o); return o; };
     const blob = (c, x, sy, z, rx, ry, rz) => { const o = new T.Mesh(new T.SphereGeometry(1, 32, 24), mat(c)); o.position.set(x, 260 - sy, z); o.scale.set(rx, ry, rz); inner.add(o); return o; };
     const bone = mat('#E6DDCB');
-    [140,166,196,224,252,276,300].forEach(y0 => [-1, 1].forEach(sd => {
+    RIB_LEVELS.forEach(y0 => [-1, 1].forEach(sd => {
       const pts = [];
       for (let i = 0; i <= 12; i++) { const a = 0.1 + (Math.PI - 0.18) * i / 12, sy = y0 + 24 * Math.sin(a); pts.push(surf(sd * at(sy, 1) * 0.87 * Math.pow(Math.sin(a), 0.8), sy, Math.cos(a) >= 0 ? 1 : -1, 0, 0.87)); }
       tube(pts, 2.6, bone);
@@ -2547,7 +2571,7 @@
   renderHotspots();
   renderAcousticContours();
   renderChoices();
-  moveScope(254, 266);
+  moveScope(LANDMARKS.anterior.M.x, LANDMARKS.anterior.M.y);
   seedBeats(0);
   bindEvents();
   requestAnimationFrame(animate);
