@@ -2178,7 +2178,8 @@
     document.querySelectorAll('.pos-btn').forEach(btn => btn.addEventListener('click', () => {
       state.posture = btn.dataset.posture;
       document.querySelectorAll('.pos-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active');
-      document.getElementById('torsoStage').className = `torso-stage posture-${state.posture}`;
+      const st = document.getElementById('torsoStage'); // 3D表示のクラス(is3d)は残す
+      st.classList.remove('posture-supine', 'posture-left_lateral', 'posture-leaning_forward'); st.classList.add(`posture-${state.posture}`);
       document.getElementById('postureTag').textContent = btn.textContent;
       pushAcousticFieldToAudio();
     }));
