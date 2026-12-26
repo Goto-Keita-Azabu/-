@@ -1525,20 +1525,41 @@
   }
 
   /* ==================== 5. MASTER CLOCK & BEAT EVENT ==================== */
-  function getRespAt(t) {
-    if (state.breathHold) return { val: state.holdRespVal, inspiring: state.holdInsp };
-    const period = 60 / state.rr;
-    const ph = ((t % period) + period) % period / period;
-    const inspRatio = state.lung === 'wheezes' ? 0.34 : 0.54;
-    if (ph < inspRatio) return { val: 0.5 - 0.5 * Math.cos(Math.PI * (ph / inspRatio)), inspiring: true };
-    return { val: 0.5 + 0.5 * Math.cos(Math.PI * ((ph - inspRatio) / (1 - inspRatio))), inspiring: false };
+  // 呼吸は1回ごとに長さと深さが少しずつ変わる（吸気→停止→呼気→停止）
+  const breaths = [];
+  const jitter = (k, a) => { const v = Math.sin(k * 12.9898 + a) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  function makeBreath(k, start) {
+    return { k, start, T: 60 / state.rr * (1 + 0.11 * jitter(k, 1)), depth: 1 + 0.16 * jitter(k, 2) };
   }
-
+  function breathAt(t) {
+    if (!breaths.length || t < breaths[0].start) { breaths.length = 0; breaths.push(makeBreath(0, t - 30)); }
+    let b = breaths[breaths.length - 1];
+    while (b.start + b.T <= t) { b = makeBreath(b.k + 1, b.start + b.T); breaths.push(b); }
+    if (breaths.length > 80) breaths.splice(0, 20);
+    for (let i = breaths.length - 1; i >= 0; i--) if (breaths[i].start <= t) return breaths[i];
+    return breaths[0];
+  }
+  function breathPhases(b) {
+    const wh = state.lung === 'wheezes'; // 喘鳴は呼気延長
+    const ti = b.T * (wh ? 0.27 : 0.36), p1 = b.T * 0.025, te = b.T * (wh ? 0.50 : 0.38);
+    return { ti, p1, te };
+  }
+  function getRespAt(t) {
+    if (state.breathHold) return { val: state.holdRespVal, inspiring: state.holdInsp, phase: 'hold' };
+    const b = breathAt(t), { ti, p1, te } = breathPhases(b), x = t - b.start;
+    let val = 0, phase = 'pause';
+    if (x < ti) { phase = 'insp'; val = 0.5 - 0.5 * Math.cos(Math.PI * Math.pow(x / ti, 0.85)); }
+    else if (x < ti + p1) { phase = 'endinsp'; val = 1 - 0.03 * (x - ti) / p1; }
+    else if (x < ti + p1 + te) { phase = 'exp'; const u = (x - ti - p1) / te; val = 0.97 * (Math.exp(-3.5 * Math.pow(u, 1.3)) - Math.exp(-3.5)) / (1 - Math.exp(-3.5)); }
+    // 心拍に伴う小さな揺れ（停止中に目立つ）と微小なゆらぎ
+    const ripple = (phase === 'pause' ? 0.022 : 0.009) * Math.sin(2 * Math.PI * t * state.bpm / 60) + 0.006 * Math.sin(t * 17.3) * Math.sin(t * 5.1);
+    return { val: val * b.depth + ripple, inspiring: phase === 'insp' || phase === 'endinsp', phase };
+  }
   function syncClock() {
     if (state.playing && ac) state.simTime = state.anchorSim + (ac.currentTime - state.anchorAc) * state.speed;
   }
   function anchorClock() { state.anchorSim = state.simTime; state.anchorAc = ac ? ac.currentTime : 0; }
-  function alignBreath() { const p = 60 / state.rr; state.nextBreathSim = Math.floor(state.simTime / p) * p; }
+  function alignBreath() { state.nextBreathSim = breathAt(state.simTime).start; }
 
   function createBeatEvent(tStart, prevRR) {
     const isAF = state.rhythm === 'af';
@@ -1562,7 +1583,7 @@
     let t = centerT - 6.0, prev = 60 / state.bpm;
     while (t < centerT + 0.8) { const ev = createBeatEvent(t, prev); state.beats.push(ev); prev = ev.rr; t += ev.rr; }
     state.nextBeatSim = t;
-    state.nextBreathSim = Math.ceil(centerT / (60 / state.rr)) * (60 / state.rr);
+    { const b = breathAt(centerT); state.nextBreathSim = b.start + b.T; }
     updateVitalsUI(state.beats[state.beats.length - 1]);
   }
 
@@ -1668,32 +1689,27 @@
 
   function scheduleBreathAudio(simStart, simNow, acNow) {
     if (state.customLungBuf || state.breathHold) return;
-    const period = (60 / state.rr) / state.speed;
-    const isWh = state.lung === 'wheezes';
-    const inspRatio = isWh ? 0.34 : 0.54;
-    const inspDur = period * inspRatio, expDur = period - inspDur;
+    const b = breathAt(simStart + 0.001), ph = breathPhases(b);
+    const inspDur = ph.ti / state.speed, expDur = ph.te / state.speed, pause = ph.p1 / state.speed, d = b.depth;
     const start = acNow + (simStart - simNow) / state.speed; // 周期の途中からでも位相を合わせる
     const when = Math.max(0, start);
 
-    // 1. Tracheal: I:E = 1:1.1 with distinct pause
-    const eT = busTrac._env.gain; eT.cancelScheduledValues(when);
-    eT.setValueAtTime(0.0001, when); eT.linearRampToValueAtTime(0.28, when + inspDur * 0.45); eT.exponentialRampToValueAtTime(0.002, when + inspDur * 0.92);
-    eT.setValueAtTime(0.002, when + inspDur + 0.08); eT.linearRampToValueAtTime(0.28, when + inspDur + expDur * 0.32); eT.exponentialRampToValueAtTime(0.0001, when + period - 0.04);
-
-    // 2. Bronchovesicular: I ≈ E
-    const eB = busBv._env.gain; eB.cancelScheduledValues(when);
-    eB.setValueAtTime(0.0001, when); eB.linearRampToValueAtTime(0.24, when + inspDur * 0.48); eB.linearRampToValueAtTime(0.02, when + inspDur);
-    eB.linearRampToValueAtTime(0.22, when + inspDur + expDur * 0.30); eB.exponentialRampToValueAtTime(0.0001, when + period - 0.04);
-
-    // 3. Vesicular: long soft inspiration, short fading expiration
-    const eV = busVes._env.gain; eV.cancelScheduledValues(when);
-    eV.setValueAtTime(0.0001, when); eV.linearRampToValueAtTime(0.28, when + inspDur * 0.52); eV.linearRampToValueAtTime(0.06, when + inspDur);
-    eV.linearRampToValueAtTime(0.11, when + inspDur + expDur * 0.18); eV.exponentialRampToValueAtTime(0.0001, when + inspDur + expDur * 0.55);
+    const es = when + inspDur + pause, ee = es + expDur; // 呼気の開始と終了
+    // floor = 吸気から呼気へ移る間に残す音量。0に近いほど切れ目がはっきりする
+    const shape = (bus, iPeak, floor, ePeak, eAt, eEnd) => {
+      const g = bus._env.gain; g.cancelScheduledValues(when);
+      g.setValueAtTime(0.0001, when); g.linearRampToValueAtTime(iPeak * d, when + inspDur * 0.55);
+      g.linearRampToValueAtTime(iPeak * 0.8 * d, when + inspDur * 0.82); g.linearRampToValueAtTime(floor * d, when + inspDur);
+      g.linearRampToValueAtTime(floor * d, es); g.linearRampToValueAtTime(ePeak * d, es + expDur * eAt); g.exponentialRampToValueAtTime(0.0001, es + expDur * eEnd);
+    };
+    shape(busTrac, 0.28, 0.025, 0.28, 0.20, 1.0);   // 気管: 短い切れ目が分かる
+    shape(busBv, 0.24, 0.055, 0.22, 0.18, 0.92);    // 気管支肺胞: わずかな谷
+    shape(busVes, 0.28, 0.09, 0.12, 0.10, 0.65);    // 肺胞: ほぼ連続して聞こえる
 
     if (state.lung === 'fine_crackles') for (let i = 0; i < 11; i++) scheduleCrackle(when + inspDur * (0.50 + Math.random() * 0.46), true);
     else if (state.lung === 'coarse_crackles') for (let i = 0; i < 6; i++) scheduleCrackle(when + inspDur * (0.12 + Math.random() * 0.65), false);
-    else if (state.lung === 'wheezes') scheduleContinuousAdv(when + inspDur + 0.05, expDur * 0.78, true);
-    else if (state.lung === 'rhonchi') scheduleContinuousAdv(when + inspDur + 0.04, expDur * 0.72, false);
+    else if (state.lung === 'wheezes') scheduleContinuousAdv(es + 0.02, expDur * 0.85, true);
+    else if (state.lung === 'rhonchi') scheduleContinuousAdv(es + 0.02, expDur * 0.80, false);
   }
 
   function runScheduler() {
@@ -1712,7 +1728,7 @@
     if (!state.breathHold) {
       while (state.nextBreathSim < state.simTime + ahead) {
         scheduleBreathAudio(state.nextBreathSim, state.simTime, acNow);
-        state.nextBreathSim += 60 / state.rr;
+        { const b = breathAt(state.nextBreathSim + 0.001); state.nextBreathSim = b.start + b.T; }
       }
     }
   }
@@ -1932,7 +1948,7 @@
     // Inspiratory subtle band
     ctx.fillStyle = paper ? 'rgba(62,99,80,0.06)' : 'rgba(92,163,128,0.08)';
     for (let x = calW; x < w; x += 4 * dpr) {
-      if (getRespAt(tLeft + ((x - calW) / plotW) * spanSec).inspiring && !state.breathHold) ctx.fillRect(x, 0, 4 * dpr, h);
+      if (getRespAt(tLeft + ((x - calW) / plotW) * spanSec).phase === 'insp') ctx.fillRect(x, 0, 4 * dpr, h);
     }
 
     const showW = state.showWiggers;
@@ -2088,7 +2104,7 @@
     document.getElementById('apexPulse').setAttribute('opacity', apexOp.toFixed(2));
     document.getElementById('carPulseR').setAttribute('opacity', carOp.toFixed(2));
     document.getElementById('carPulseL').setAttribute('opacity', carOp.toFixed(2));
-    document.getElementById('respBadge').textContent = state.breathHold ? '息止め' : (state.playing ? (r.inspiring ? '吸気' : '呼気') : '待機');
+    document.getElementById('respBadge').textContent = state.breathHold ? '息止め' : (state.playing ? (r.inspiring ? '吸気' : r.phase === 'exp' ? '呼気' : '停止') : '待機');
 
     if (state.recordTab === 'sync') renderSync(); else renderFFT();
   }
@@ -2316,7 +2332,10 @@
     document.getElementById('rhythmAfBtn').addEventListener('click', () => { state.rhythm = 'af'; document.getElementById('rhythmAfBtn').classList.add('active'); document.getElementById('rhythmSinusBtn').classList.remove('active'); seedBeats(state.simTime); pushAcousticFieldToAudio(); });
     document.getElementById('bpmSlider').addEventListener('input', (e) => { state.bpm = Number(e.target.value); document.getElementById('bpmVal').textContent = state.bpm + ' bpm'; });
     document.getElementById('rrSlider').addEventListener('input', (e) => { state.rr = Number(e.target.value); document.getElementById('rrVal').textContent = state.rr + ' /min'; document.getElementById('vRR').textContent = String(state.rr); });
-    document.getElementById('rrSlider').addEventListener('change', alignBreath);
+    document.getElementById('rrSlider').addEventListener('change', () => {
+      while (breaths.length && breaths[breaths.length - 1].start > state.simTime) breaths.pop();
+      alignBreath();
+    });
     document.getElementById('hGainSlider').addEventListener('input', (e) => { state.hGain = Number(e.target.value); document.getElementById('hGainVal').textContent = Math.round(state.hGain * 100) + '%'; pushAcousticFieldToAudio(); });
     document.getElementById('lGainSlider').addEventListener('input', (e) => { state.lGain = Number(e.target.value); document.getElementById('lGainVal').textContent = Math.round(state.lGain * 100) + '%'; pushAcousticFieldToAudio(); });
     document.getElementById('ambGainSlider').addEventListener('input', (e) => { state.ambGain = Number(e.target.value); document.getElementById('ambGainVal').textContent = Math.round(state.ambGain * 100) + '%'; pushAcousticFieldToAudio(); });
